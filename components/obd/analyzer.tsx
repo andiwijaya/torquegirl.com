@@ -110,7 +110,7 @@ export default function Analyzer() {
     try {
       const next = new LogWorkerClient(new ObdWorker());
       staged.current = next;
-      const response = await next.request({ kind: 'load', file });
+      const response = await next.load(file);
       if (ticket === sequence.current && 'kind' in response && response.kind === 'preview') setPreview(response.preview);
     } catch (e) {
       if (ticket !== sequence.current) return;

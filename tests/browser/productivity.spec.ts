@@ -211,6 +211,58 @@ test('Notebook shortcuts work with active data and later without a log on mobile
   await expect(page.getByTestId('notebook-evidence').first()).toContainText('Captured numeric summaries');
 });
 
+test('File reads transfer bytes once, abort in the document and preserve accepted A/B on read error', async ({ page }) => {
+  await page.addInitScript(() => {
+    const metrics = { transfers: [] as boolean[], held: 0, aborted: 0 };
+    Object.assign(window, { fileReads: metrics });
+    window.Worker = class extends Worker {
+      postMessage(message: { kind?: string; bytes?: ArrayBuffer }, options?: Transferable[] | StructuredSerializeOptions) {
+        const initial = message.bytes?.byteLength;
+        if (Array.isArray(options)) super.postMessage(message, options);
+        else super.postMessage(message, options);
+        if (message.kind === 'load') metrics.transfers.push(
+          Boolean(initial) && !('file' in message) && Array.isArray(options) &&
+          options[0] === message.bytes && message.bytes?.byteLength === 0
+        );
+      }
+    };
+    window.FileReader = class extends FileReader {
+      private pending = false;
+      readAsArrayBuffer(blob: Blob) {
+        if (blob instanceof File && blob.name === 'hold.csv') {
+          this.pending = true;
+          metrics.held++;
+        } else if (blob instanceof File && blob.name === 'gone.csv') {
+          this.dispatchEvent(new ProgressEvent('error'));
+        } else super.readAsArrayBuffer(blob);
+      }
+      abort() {
+        if (!this.pending) return super.abort();
+        this.pending = false;
+        metrics.aborted++;
+        this.dispatchEvent(new ProgressEvent('abort'));
+      }
+    };
+  });
+  await match(page);
+  const reads = () => page.evaluate(() => (window as unknown as { fileReads: { held: number; aborted: number; transfers: boolean[] } }).fileReads);
+  for (const run of ['B', 'A'] as const) {
+    const review = button(page, run === 'A' ? 'Review replacement' : 'Review Run B');
+    await input(page, run).setInputFiles({ name: 'hold.csv', mimeType: 'text/csv', buffer: Buffer.from('pending') });
+    await review.click();
+    const count = run === 'A' ? 2 : 1;
+    await expect.poll(async () => (await reads()).held).toBe(count);
+    await button(page, run === 'A' ? 'Cancel import' : 'Cancel Run B import').click();
+    await expect.poll(async () => (await reads()).aborted).toBe(count);
+    await input(page, run).setInputFiles({ name: 'gone.csv', mimeType: 'text/csv', buffer: Buffer.from('unavailable') });
+    await review.click();
+    await expect(page.locator('[role="alert"]:focus')).toContainText('Could not read this file');
+    await expect(page.locator('.drive-match')).toHaveText('GOOD MATCH');
+    await expect(page.locator('.drive-plot')).toHaveCount(2);
+  }
+  expect(await reads()).toEqual({ transfers: [true, true], held: 2, aborted: 2 });
+});
+
 test('Late worker messages and rapid replacements cannot resurrect cancelled candidates', async ({ page }) => {
   await page.addInitScript(() => {
     const WorkerClass = window.Worker;
@@ -255,6 +307,8 @@ test('Late worker messages and rapid replacements cannot resurrect cancelled can
 
 test('Delete a named local template only after explicit confirmation', async ({ page }) => {
   await page.goto(analyzer);
+  await page.evaluate(async () => { await document.fonts.ready; });
+  await expect(button(page, 'Explore demo')).toBeEnabled();
   await button(page, 'Explore demo').click();
   await page.getByLabel('Template name').fill('My local test');
   await button(page, 'Save template').click();

@@ -3,11 +3,12 @@ import type { Page, Request } from '@playwright/test';
 // A full-document exit can cancel the outgoing page's lazy images/telemetry.
 // Retain those events as evidence, but distinguish them from failed resources
 // on a document the test is using. All HTTP failures and console errors remain.
-export function watch(page: Page, origin: string) {
+type Failure = { url: string; document: string; reason: string; at: number; method: string; resource: string };
+export function watch(page: Page, origin: string, canCancel: (failure: Failure) => boolean = () => true) {
   const errors: string[] = [], httpFailures: string[] = [];
   const starts = new WeakMap<Request, string>();
   const exits: { from: string; to: string; at: number }[] = [];
-  const failures: { url: string; document: string; reason: string; at: number }[] = [];
+  const failures: Failure[] = [];
   let document = page.url();
   page.on('request', request => {
     starts.set(request, page.url());
@@ -26,12 +27,12 @@ export function watch(page: Page, origin: string) {
     if (new URL(response.url()).origin === origin && response.status() >= 400) httpFailures.push(`${response.status()} ${response.url()}`);
   });
   page.on('requestfailed', request => {
-    if (new URL(request.url()).origin === origin) failures.push({ url: request.url(), document: starts.get(request) ?? '', reason: request.failure()?.errorText ?? '', at: Date.now() });
+    if (new URL(request.url()).origin === origin) failures.push({ method: request.method(), resource: request.resourceType(), url: request.url(), document: starts.get(request) ?? '', reason: request.failure()?.errorText ?? '', at: Date.now() });
   });
   return {
     errors,
     get resources() {
-      const cancelled = failures.filter(failure => ['NS_BINDING_ABORTED', 'Load request cancelled'].includes(failure.reason) && exits.some(exit => exit.from === failure.document && exit.from !== exit.to && Math.abs(exit.at - failure.at) < 1000));
+      const cancelled = failures.filter(failure => canCancel(failure) && ['NS_BINDING_ABORTED', 'Load request cancelled'].includes(failure.reason) && exits.some(exit => exit.from === failure.document && exit.from !== exit.to && Math.abs(exit.at - failure.at) < 1000));
       if (cancelled.length) console.log(JSON.stringify({ expectedNavigationCancellations: cancelled }));
       return [...httpFailures, ...failures.filter(failure => !cancelled.includes(failure)).map(failure => `${failure.reason} ${failure.url}`)];
     },

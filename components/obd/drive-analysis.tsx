@@ -77,7 +77,7 @@ export default function DriveAnalysis({ client, info, name, onInspect, onNoteboo
     const ticket = ++requestId.current;
     setBusy(true); setLoading(true); setPreview(null); setError(''); setPendingName(file.name);
     try {
-      const r = await client.request({ kind: 'load', run: 'B', file });
+      const r = await client.load(file, 'B');
       if (mounted.current && ticket === requestId.current && 'kind' in r && r.kind === 'preview') setPreview(r.preview);
     } catch (error) {
       if (mounted.current && ticket === requestId.current) {

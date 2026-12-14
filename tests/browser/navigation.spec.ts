@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { allArticles, obd2LiveDataArticle, obd2RecordingArticle, nascarV8Article, tools } from '../../lib/torquegirl-content';
 import { siteDestinations } from '../../lib/site-navigation';
+import { watch as watchResources } from './resource-watch';
 import { driveCsv } from '../../lib/obd/drive-demo';
 
 const origin = new URL(process.env.OBD_TEST_URL ?? 'http://127.0.0.1:5184').origin;
@@ -8,12 +9,25 @@ const routes = ['/', '/engines', '/technology', '/tools', '/off-track', '/privac
 const viewports = [{ width: 320, height: 740 }, { width: 375, height: 812 }, { width: 390, height: 844 }, { width: 430, height: 932 }, { width: 844, height: 390 }, { width: 1440, height: 1000 }];
 
 function watch(page: Page) {
-  const errors: string[] = [], resources: string[] = [];
-  page.on('pageerror', e => errors.push(e.message));
-  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-  page.on('requestfailed', r => { if (new URL(r.url()).origin === origin) resources.push(r.url()); });
-  page.on('response', r => { if (r.status() >= 400 && new URL(r.url()).origin === origin) resources.push(`${r.status()} ${r.url()}`); });
-  return { errors, resources };
+  // WebKit cancels unload beacons when leaving an editorial document. Keep
+  // every asset, console, HTTP and private-tool failure under observation.
+  return watchResources(page, origin, failure => {
+    if (failure.reason !== 'Load request cancelled' || failure.method !== 'POST' || failure.resource !== 'beacon') return false;
+    if (new URL(failure.url).pathname !== '/cdn-cgi/rum' || !failure.document.startsWith(origin + '/')) return false;
+    const from = new URL(failure.document).pathname;
+    return from === '/' || from === '/tools' || from === '/engines' || from === '/technology';
+  });
+}
+
+async function settleEditorial(page: Page) {
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(async () => {
+    await Promise.all(Array.from(document.images, async image => {
+      image.loading = 'eager';
+      await image.decode();
+      if (!image.naturalWidth || !image.naturalHeight) throw new Error('Empty editorial image');
+    }));
+  });
 }
 
 async function noClipping(page: Page) {
@@ -128,6 +142,7 @@ for (const viewport of viewports) test(`homepage and editorial/analyzer menus at
 test('homepage curates three distinct practical guides and preserves old anchors and working editorial links', async ({ page }) => {
   const observed = watch(page);
   await page.goto('/');
+  await settleEditorial(page);
   await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', 'https://torquegirl.com/torque-girl-hero.webp');
   await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute('content', 'summary_large_image');
   await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute('content', 'https://torquegirl.com/torque-girl-hero.webp');
@@ -161,11 +176,16 @@ test('homepage curates three distinct practical guides and preserves old anchors
     await page.locator(`#latest a[href="${article.path}"]`).click();
     await expect(page).toHaveURL(origin + article.path);
     await expect(page.locator('h1')).toHaveText(article.title);
+    await settleEditorial(page);
     await page.goBack();
+    await settleEditorial(page);
   }
   await page.locator('#technology a[href="/engines"]').click();
+  await expect(page).toHaveURL(origin + '/engines');
+  await settleEditorial(page);
   await page.locator('a[href="/engines/toyota-2jz-gte-tuning-legend"]').first().click();
   await expect(page).toHaveURL(origin + '/engines/toyota-2jz-gte-tuning-legend');
+  await settleEditorial(page);
   expect(observed).toEqual({ errors: [], resources: [] });
 });
 
@@ -213,12 +233,14 @@ test('touch navigation, same-page anchor focus, focus leaving and resize dismiss
   const observed = watch(touch);
   try {
     await touch.goto('/technology');
+    await settleEditorial(touch);
     const toggle = touch.locator('.site-menu-toggle');
     const bounds = (await toggle.boundingBox())!;
     expect(bounds.width).toBeGreaterThanOrEqual(44); expect(bounds.height).toBeGreaterThanOrEqual(44);
     await toggle.tap();
     await touch.getByRole('navigation', { name: 'Main navigation', exact: true }).getByRole('link', { name: 'Tools', exact: true }).tap();
     await expect(touch).toHaveURL(origin + '/tools');
+    await settleEditorial(touch);
     await toggle.tap(); await toggle.tap();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(observed).toEqual({ errors: [], resources: [] });

@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useConfirmation } from '../use-confirmation';
+import { reveal } from '../reveal';
 import { LogWorkerClient } from '../../lib/obd/worker-client';
 import ObdWorker from '../../lib/obd/worker?worker';
 import { demoCsv } from '../../lib/obd/demo';
@@ -15,6 +17,9 @@ import type { Segment } from '../../lib/obd/drive';
 import type { ImportPreview as Preview } from '../../lib/obd/mapping';
 import type { MappingConfig } from '../../lib/obd/mapping-types';
 
+const compactSignal = (s: SignalInfo, run: 'A' | 'B') => ({
+  id: s.id, label: s.originalName, run, ...(s.identity ? { identity: s.identity } : {}), ...(s.unit ? { unit: s.unit } : {}),
+});
 const colors = ['#ec424a', '#5baaff', '#f3bc5b', '#52d6b1', '#bc99ff', '#ed98c8'];
 const number = (n: number | null | undefined) => n == null ? '—' : n.toLocaleString('en', { maximumFractionDigits: 2 });
 const clock = (n: number) => {
@@ -58,6 +63,14 @@ function Chart({ signal, data, reading, color, range, cursor, onInspect }: { sig
 
 export default function Analyzer() {
   const client = useRef<LogWorkerClient | null>(null);
+  const staged = useRef<LogWorkerClient | null>(null);
+  const [candidate, setCandidate] = useState<{ label: string; synthetic: boolean }>();
+  const [session, setSession] = useState(0);
+  const [committing, setCommitting] = useState(false);
+  const sequence = useRef(0);
+  const { confirm, dialog } = useConfirmation();
+  const summary = useRef<HTMLDivElement>(null);
+  const alert = useRef<HTMLParagraphElement>(null);
   const [ready, setReady] = useState(false);
   const [notebookContext, setNotebookContext] = useState<NotebookAnalysisContext>();
   const [activeClient, setActiveClient] = useState<LogWorkerClient | null>(null);
@@ -75,60 +88,86 @@ export default function Analyzer() {
     let active = true;
     queueMicrotask(() => { if (active) setReady(true); });
     // A document held in the back/forward cache must not retain a usable log.
-    const leave = () => { client.current?.dispose(); client.current = null; };
+    const leave = () => { sequence.current++; staged.current?.dispose(); staged.current = null; client.current?.dispose(); client.current = null; };
     const returnToDocument = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
     window.addEventListener('pagehide', leave);
     window.addEventListener('pageshow', returnToDocument);
     return () => { active = false; leave(); window.removeEventListener('pagehide', leave); window.removeEventListener('pageshow', returnToDocument); };
   }, []);
-  const load = async (file: Blob, label: string, synthetic = false) => {
-    client.current?.dispose();
-    setDemo(synthetic); setFilter(''); setSelected([]); setPlaying(false); setBusy(true); setError(''); setInfo(null); setPreview(null); setTraces([]); setReadings([]); setPhase(null); setCursor(0); setName(label);
-    let next: LogWorkerClient | null = null;
+  useEffect(() => { if (info) reveal(summary.current); }, [info]);
+  useEffect(() => { if (error) reveal(alert.current); }, [error]);
+  const discard = () => {
+    sequence.current++;
+    if (staged.current) staged.current.dispose();
+    else if (client.current) void client.current.request({ kind: 'discard' }).catch(() => {});
+    staged.current = null;
+    setCandidate(undefined); setPreview(null); setError(''); setBusy(false);
+  };
+  const load = async (file: Blob, label: string, synthetic: boolean) => {
+    discard();
+    const ticket = sequence.current;
+    setPlaying(false); setBusy(true); setCandidate({ label, synthetic });
     try {
-      next = new LogWorkerClient(new ObdWorker());
-      client.current = next; setActiveClient(next);
+      const next = new LogWorkerClient(new ObdWorker());
+      staged.current = next;
       const response = await next.request({ kind: 'load', file });
-      if (client.current !== next || !('kind' in response) || response.kind !== 'preview') return;
-      setPreview(response.preview);
-    } catch (e) { if (client.current === next) { setError(e instanceof Error ? e.message : 'Import failed.'); setBusy(false); next?.dispose(); client.current = null; setActiveClient(null); } }
-    finally { if (client.current === next) setBusy(false); }
+      if (ticket === sequence.current && 'kind' in response && response.kind === 'preview') setPreview(response.preview);
+    } catch (e) {
+      if (ticket !== sequence.current) return;
+      discard();
+      setError(e instanceof Error ? e.message : 'Import failed.');
+    } finally { if (ticket === sequence.current) setBusy(false); }
+  };
+  const choose = (file: Blob, label: string, trigger: HTMLElement, synthetic = false) => {
+    const begin = () => void load(file, label, synthetic);
+    if (!info && !preview && !busy) return begin();
+    confirm('Review replacement', `Opening ${label} discards any pending mapping edits. Accepting it replaces Run A, clears Run B and resets the charts. Your notebook draft stays intact.`, begin, trigger);
   };
   const reprocess = async (config?: MappingConfig): Promise<Preview | null> => {
-    const current = client.current;
+    const current = staged.current ?? client.current;
     if (!current) return null;
+    const ticket = ++sequence.current;
     setBusy(true); setError(''); setPlaying(false);
     try {
       const response = await current.request(config ? { kind: 'remap', config } : { kind: 'review' });
-      if (client.current !== current || !('kind' in response) || response.kind !== 'preview') return null;
+      if (ticket !== sequence.current || !('kind' in response) || response.kind !== 'preview') return null;
       setPreview(response.preview); return response.preview;
-    } catch (e) { if (client.current === current) setError(e instanceof Error ? e.message : 'Mapping failed.'); return null; }
-    finally { if (client.current === current) setBusy(false); }
+    } catch (e) { if (ticket === sequence.current) setError(e instanceof Error ? e.message : 'Mapping failed.'); return null; }
+    finally { if (ticket === sequence.current) setBusy(false); }
   };
   const accept = async () => {
-    const current = client.current;
+    const current = staged.current ?? client.current;
     if (!current || !preview) return;
-    setBusy(true); setError('');
+    const ticket = ++sequence.current;
+    setCommitting(true); setBusy(true); setError('');
     try {
       const response = await current.request({ kind: 'commit', revision: preview.revision });
-      if (client.current !== current || !('kind' in response) || response.kind !== 'commit') return;
+      if (ticket !== sequence.current || !('kind' in response) || response.kind !== 'commit') return;
+      if (candidate) {
+        const previous = client.current;
+        client.current = current; staged.current = null;
+        setActiveClient(current); setSession(id => id + 1);
+        setName(candidate.label); setDemo(candidate.synthetic); setCandidate(undefined);
+        previous?.dispose();
+      }
+      setFilter(''); setPhase(null); setNotebookContext(undefined);
       setInfo(response.info); setPreview(null); setCursor(0); setTraces([]); setReadings([]); setRange([0, response.info.quality.duration]);
       setSelected(response.info.signals.filter(s => s.identity).slice(0, 3).map(s => s.id));
-    } catch (e) { if (client.current === current) setError(e instanceof Error ? e.message : 'Cannot start analysis.'); }
-    finally { if (client.current === current) setBusy(false); }
+    } catch (e) { if (ticket === sequence.current) setError(e instanceof Error ? e.message : 'Cannot start analysis.'); }
+    finally { if (ticket === sequence.current) { setBusy(false); setCommitting(false); } }
   };
   useEffect(() => {
     if (!info || !client.current) return;
     let active = true;
-    client.current.request({ kind: 'view', signals: selected, start: range[0], end: range[1] }).then(r => { if (active && 'kind' in r && r.kind === 'view') setTraces(r.traces); }).catch(e => { if (active) setError(e.message); });
+    client.current.request({ kind: 'view', signals: selected, start: range[0], end: range[1] }).then(r => { if (active && 'kind' in r && r.kind === 'view') setTraces(r.traces); }).catch(e => { if (active && client.current === activeClient) setError(e.message); });
     return () => { active = false; };
-  }, [info, selected, range]);
+  }, [info, selected, range, activeClient]);
   useEffect(() => {
     if (!info || !client.current) return;
     let active = true;
-    client.current.request({ kind: 'inspect', time: cursor }).then(r => { if (active && 'kind' in r && r.kind === 'inspect') { setReadings(r.readings); setPhase(r.phase ?? null); } }).catch(e => { if (active) setError(e.message); });
+    client.current.request({ kind: 'inspect', time: cursor }).then(r => { if (active && 'kind' in r && r.kind === 'inspect') { setReadings(r.readings); setPhase(r.phase ?? null); } }).catch(e => { if (active && client.current === activeClient) setError(e.message); });
     return () => { active = false; };
-  }, [info, cursor]);
+  }, [info, cursor, activeClient]);
   const ended = cursor >= duration;
   useEffect(() => {
     if (!playing || ended) return;
@@ -138,6 +177,12 @@ export default function Analyzer() {
   }, [playing, speed, duration, ended]);
   const isPlaying = playing && cursor < duration;
   const inspect = useCallback((time: number) => { setPlaying(false); setCursor(time); }, []);
+  const timeline = useRef<HTMLDivElement>(null);
+  const inspectPhase = (segment: Segment) => {
+    inspect(segment.start);
+    setRange([segment.start, segment.end]);
+    reveal(timeline.current);
+  };
   const zoom = (factor: number) => {
     const width = Math.min(duration, Math.max(0.1, (range[1] - range[0]) * factor));
     const center = cursor >= range[0] && cursor <= range[1] ? cursor : (range[0] + range[1]) / 2;
@@ -150,29 +195,35 @@ export default function Analyzer() {
     signals: selected.flatMap(id => {
       const a = info.signals.find(s => s.id === id);
       if (!a) return [];
-      const compact = (s: SignalInfo, run: 'A' | 'B') => ({ id: s.id, label: s.originalName, run, ...(s.identity ? { identity: s.identity } : {}), ...(s.unit ? { unit: s.unit } : {}) });
       const b = a.identity && currentContext?.regionB ? currentContext.bInfo?.signals.find(s => s.identity === a.identity && s.unit === a.unit && !s.ambiguity) : undefined;
-      return b ? [compact(a, 'A'), compact(b, 'B')] : [compact(a, 'A')];
+      return b ? [compactSignal(a, 'A'), compactSignal(b, 'B')] : [compactSignal(a, 'A')];
     }),
     timeRegionA: { start: range[0], end: range[1] },
     regionA: currentContext?.regionA, regionB: currentContext?.regionB, comparison: currentContext?.comparison,
   } : undefined;
+  const pair = currentContext?.activePair;
+  const extraA = pair && info?.signals.find(s => s.id === pair.a && !selected.includes(s.id));
+  const extraB = pair && currentContext?.bInfo?.signals.find(s => s.id === pair.b);
+  const optionalPair = notebookAnalysis?.comparison && pair && extraA && extraB
+    ? { owner: pair, signals: [compactSignal(extraA, 'A'), compactSignal(extraB, 'B')] }
+    : undefined;
   const q = info?.quality;
   const importInfo = preview?.info ?? info;
   return <div className="obd-app">
+    {dialog}
     <section className={`obd-import ${importInfo ? 'obd-import-compact' : ''}`} aria-label="Import a log">
-      <div><span className="obd-kicker">01 / IMPORT</span><h2>{importInfo ? name : 'Every drive tells a story.'}</h2><p>{importInfo ? `${importInfo.format} · ${number(importInfo.quality.parsed)} records · ${clock(importInfo.quality.duration)}` : 'Bring your recorded data. Explore what the sensors actually saw.'}</p></div>
-      <div className="obd-import-actions"><label className="obd-button obd-primary">{busy ? 'Replace file' : importInfo ? 'Open another log' : 'Choose a CSV log'}<input aria-label="Choose CSV log" disabled={!ready} type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values" onChange={e => { const f = e.target.files?.[0]; if (f) void load(f, f.name); e.target.value = ''; }} /></label><button disabled={!ready} onClick={() => void load(new Blob([demoCsv()], { type: 'text/csv' }), 'Synthetic demo · illustrative data', true)}>Explore demo</button><ShareToolButton /></div>
+      <div><span className="obd-kicker">01 / IMPORT</span><h2>{importInfo ? (preview ? candidate?.label ?? name : name) : 'Every drive tells a story.'}</h2><p>{importInfo ? `${importInfo.format} · ${number(importInfo.quality.parsed)} records · ${clock(importInfo.quality.duration)}` : 'Bring your recorded data. Explore what the sensors actually saw.'}</p></div>
+      <div className="obd-import-actions"><label className="obd-button obd-primary">{busy ? 'Replace file' : importInfo ? 'Open another log' : 'Choose CSV or TSV log'}<input aria-label="Choose CSV log" disabled={!ready || committing} type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values" onChange={e => { const f = e.target.files?.[0]; if (f) choose(f, f.name, e.currentTarget); e.target.value = ''; }} /></label><button disabled={!ready || committing} onClick={e => choose(new Blob([demoCsv()], { type: 'text/csv' }), 'Synthetic demo · illustrative data', e.currentTarget, true)}>Explore demo</button><ShareToolButton /></div>
       {!importInfo && <p className="obd-import-note">CSV / TSV · up to 25 MiB, 250,000 records, 2 million cells · comma, semicolon or tab</p>}
     </section>
     <p className="obd-privacy">◉ Your log stays in memory in this browser. Only mapping templates and notebook notes you explicitly save persist locally. Raw logs and the analysis session are never saved or restored. Nothing is uploaded. Leaving or reloading clears the logs; returning starts a new analysis.</p>
-    <AnalyzerGuide stage={preview ? 'mapping' : info ? 'analyze' : 'choose'} demo={demo && !!importInfo} />
-    {busy && <div className="obd-notice" role="status">Preparing your data in the background… <button onClick={() => { client.current?.dispose(); client.current = null; setActiveClient(null); setBusy(false); setPreview(null); setInfo(null); setPlaying(false); setError(''); }}>Cancel import</button></div>}
-    {error && <p className="obd-error" role="alert">{error}</p>}
-    {preview && <ImportPreview preview={preview} busy={busy} onReprocess={reprocess} onAccept={() => void accept()} onBack={info ? () => { setPreview(null); setError(''); } : undefined} />}
+    <AnalyzerGuide stage={preview ? 'mapping' : info ? 'analyze' : 'choose'} demo={(candidate?.synthetic ?? demo) && !!importInfo} />
+    {busy && <div className="obd-notice" role="status">Preparing your data in the background… {!committing && <button onClick={discard}>Cancel import</button>}</div>}
+    {error && <p className="obd-error" ref={alert} tabIndex={-1} role="alert">{error}</p>}
+    {preview && <ImportPreview preview={preview} busy={busy} onReprocess={reprocess} onAccept={() => void accept()} onBack={info ? discard : undefined} />}
     {!info && !preview && !busy && <div className="obd-empty-grid"><section><span>02 / UNDERSTAND</span><h3>Trust the timeline.</h3><p>See missing samples, recording gaps and uncertain units before reading a chart.</p></section><section><span>03 / INSPECT</span><h3>What happened here?</h3><p>Tap a moment to see synchronized readings, their source times and how old they are.</p></section><section><span>04 / EXPLORE</span><h3>Follow the relationships.</h3><p>Replay real elapsed time. Compare RPM, throttle and the signals your file contains.</p></section></div>}
     {info && q && !preview && <>
-      <div className="obd-review-mapping"><p>Every reading follows your accepted mapping.</p><button disabled={busy} onClick={() => void reprocess()}>Review mapping</button></div>
+      <div className="obd-review-mapping" ref={summary} tabIndex={-1} role="region" aria-label="Run A quality"><strong>Run A · Import quality</strong><button onClick={() => reveal(timeline.current)}>View charts</button><button disabled={busy} onClick={() => void reprocess()}>Review mapping</button></div>
       <div className="obd-summary"><div><span>Duration</span><strong>{clock(duration)}</strong></div><div><span>Recognized / custom</span><strong>{q.recognized} / {q.unknown}</strong></div><div><span>Missing values</span><strong>{number(q.missingValues)}</strong></div><div><span>Recording gaps</span><strong>{q.gaps}</strong></div></div>
       <details className="obd-quality"><summary>Import quality & source mapping <span>{q.warningCount} notices · {q.rejected} rejected records</span></summary>
         <dl><div><dt>Parsed / rejected</dt><dd>{q.parsed} / {q.rejected}</dd></div><div><dt>Missing / invalid values</dt><dd>{q.missingValues} / {q.invalidValues}</dd></div><div><dt>Missing timestamps</dt><dd>{q.missingTimes}</dd></div><div><dt>Duplicate / backwards times</dt><dd>{q.duplicateTimes} / {q.backwardsTimes}</dd></div><div><dt>Intervals min / median / max</dt><dd>{number(q.intervalMin)} / {number(q.intervalMedian)} / {number(q.intervalMax)} s</dd></div><div><dt>Sampling</dt><dd>{q.intervalMedian === null ? 'Insufficient timestamps' : `${q.irregular ? 'Irregular' : 'Regular'} · ${number(1 / q.intervalMedian)} Hz median`}</dd></div></dl>
@@ -182,8 +233,13 @@ export default function Analyzer() {
       </details>
       <div className="obd-workspace">
         <aside className="obd-signals"><span className="obd-kicker">02 / SIGNALS</span><h2>Build your view.</h2><label className="obd-search">Find a signal<input type="search" value={filter} onChange={e => setFilter(e.target.value)} placeholder="RPM, throttle, custom…" /></label><p>Choose up to six. Each chart has its own scale. Start with RPM, speed and a signal relevant to your question, if available.</p><details className="obd-term-help"><summary>PID and fuel-trim help</summary><p>PID means parameter ID: the identity of a reported signal. Confirm its bank, sensor and units. STFT (short-term fuel trim) is the controller’s immediate fueling correction; LTFT (long-term fuel trim) is its learned correction. Positive trim adds fuel relative to the base calculation, negative trim removes it. Neither identifies a failed part by itself.</p></details><div className="obd-signal-list">{info.signals.filter(s => s.originalName.toLowerCase().includes(filter.toLowerCase())).map(s => <label key={s.id}><input type="checkbox" checked={selected.includes(s.id)} disabled={!selected.includes(s.id) && selected.length >= 6} onChange={e => setSelected(ids => e.target.checked ? [...ids, s.id] : ids.filter(id => id !== s.id))} /><span>{s.originalName}<small>{s.identity ?? 'Custom signal'} · {s.unit ?? 'unit unknown'}</small></span></label>)}</div></aside>
-        <div className="obd-explorer">
+        <div className="obd-explorer" ref={timeline} tabIndex={-1} aria-label="Run A timeline" role="region">
           <div className="obd-toolbar"><div><span className="obd-kicker">03 / TIMELINE</span><h2>Find the moment.</h2></div><div className="obd-zoom"><button onClick={() => pan(-1)} aria-label="Pan earlier">←</button><button onClick={() => zoom(0.5)} disabled={!duration} aria-label="Zoom in">+</button><button onClick={() => zoom(2)} disabled={!duration} aria-label="Zoom out">−</button><button onClick={() => pan(1)} aria-label="Pan later">→</button><button onClick={() => setRange([0, duration])}>Reset</button></div></div>
+          <div className="timeline-bounds">
+            <span>Visible timeline · {clock(range[0])}–{clock(range[1])}</span>
+            {currentContext?.regionA && <span>Selected phase · {clock(currentContext.regionA.segment.start)}–{clock(currentContext.regionA.segment.end)}</span>}
+            {(cursor < range[0] || cursor > range[1]) && <button onClick={() => setRange([0, duration])}>Show cursor at {clock(cursor)}</button>}
+          </div>
           <p className="obd-chart-help">Tap or drag a chart to inspect. Use arrow keys when focused. Lines connect recorded samples; gaps stay open.</p>
           {selected.length === 0 && <p className="obd-notice">Select signals to start exploring.</p>}
           {selected.map((id, i) => { const signal = info.signals.find(s => s.id === id)!; return <Chart key={id} signal={signal} data={traces.find(t => t.id === id)} reading={readings.find(r => r.id === id)} range={range} cursor={cursor} color={colors[i]} onInspect={inspect} />; })}
@@ -194,7 +250,7 @@ export default function Analyzer() {
       </div>
       <section className="obd-events"><div><span className="obd-kicker">05 / OBSERVATIONS</span><h2>Markers, with evidence.</h2><p>Recording-gap rule: greater than max(5 seconds, 5× median positive interval). These are data observations, not vehicle faults.</p></div><div>{info.events.length ? info.events.map((event, i) => <button key={i} onClick={() => { inspect(event.time); setRange([Math.max(0, event.start - 5), Math.min(duration, event.time + 5)]); }}>{clock(event.time)} <span>{event.label}</span> ↗</button>) : <p>No gaps meeting this rule.</p>}</div></section>
     </>}
-    {info && activeClient && <div hidden={!!preview}><DriveAnalysis onNotebookContext={setNotebookContext} demo={demo} client={activeClient} info={info} name={name} onInspect={inspect} onCancel={() => { client.current?.dispose(); client.current = null; setActiveClient(null); setInfo(null); setPreview(null); setBusy(false); setPlaying(false); setError(''); setPhase(null); }} /></div>}
-    <ObservationNotebook analysis={notebookAnalysis} />
+    {info && activeClient && <div hidden={!!preview}><DriveAnalysis key={session} onNotebookContext={setNotebookContext} demo={demo} client={activeClient} info={info} name={name} onInspect={inspectPhase} /></div>}
+    <ObservationNotebook analysis={notebookAnalysis} optionalPair={optionalPair} />
   </div>;
 }

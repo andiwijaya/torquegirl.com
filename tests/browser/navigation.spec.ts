@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { allArticles, getLatestArticles, tools } from '../../lib/torquegirl-content';
+import { allArticles, obd2LiveDataArticle, obd2RecordingArticle, nascarV8Article, tools } from '../../lib/torquegirl-content';
 import { siteDestinations } from '../../lib/site-navigation';
 import { driveCsv } from '../../lib/obd/drive-demo';
 
@@ -19,7 +19,7 @@ function watch(page: Page) {
 async function noClipping(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   // Root overflow can be hidden; also measure the content and text containers themselves.
-  const clipped = await page.locator('.shared-header, .site-navigation a, .shared-footer, .shared-footer nav a, .hero-copy, .hero h1, .home-page .section, .home-page h2, .latest-card, .latest-card h3, .tools-context').evaluateAll(elements => elements.filter(el => {
+  const clipped = await page.locator('.shared-header, .site-navigation a, .shared-footer, .shared-footer nav a, .garage-intro, .garage-intro h1, .garage-examples, .garage-local, .home-page h2, .guide-link, .guide-link h3, .work-link, .notebook-link').evaluateAll(elements => elements.filter(el => {
     const box = el.getBoundingClientRect();
     return box.width > 0 && (box.left < -1 || box.right > innerWidth + 1 || el.scrollWidth > el.clientWidth + 1);
   }).map(el => `${el.tagName}.${el.className}: ${el.textContent?.slice(0, 50)}`));
@@ -33,7 +33,8 @@ test('all registry routes share six destinations and complete legal/contact foot
   for (const route of routes) {
     expect((await page.goto(route))!.status()).toBe(200);
     const nav = page.getByRole('navigation', { name: 'Main navigation', exact: true });
-    await expect(nav.getByRole('link')).toHaveCount(6);
+    await expect(nav.getByRole('link')).toHaveText(['Home', 'Tools', 'Technology', 'Engines', 'Off Track', 'About']);
+    await expect(page.locator('.site-menu-toggle')).toHaveAttribute('aria-controls', (await nav.getAttribute('id'))!);
     for (const { label, href } of siteDestinations) await expect(nav.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', href);
     const footer = page.getByRole('navigation', { name: 'Footer navigation', exact: true });
     for (const { label, href } of [...siteDestinations, { label: 'Privacy', href: '/privacy' }, { label: 'Terms', href: '/terms' }, { label: 'Contact', href: 'mailto:hello@torquegirl.com' }]) {
@@ -124,7 +125,7 @@ for (const viewport of viewports) test(`homepage and editorial/analyzer menus at
   expect(observed).toEqual({ errors: [], resources: [] });
 });
 
-test('homepage uses registry Latest and preserves old anchors and working editorial links', async ({ page }) => {
+test('homepage curates three distinct practical guides and preserves old anchors and working editorial links', async ({ page }) => {
   const observed = watch(page);
   await page.goto('/');
   await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', 'https://torquegirl.com/torque-girl-hero.webp');
@@ -132,10 +133,13 @@ test('homepage uses registry Latest and preserves old anchors and working editor
   await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute('content', 'https://torquegirl.com/torque-girl-hero.webp');
   const website = JSON.parse((await page.locator('#website-data').textContent())!);
   expect(website).toMatchObject({ '@type': 'WebSite', name: 'TorqueGirl', url: 'https://torquegirl.com/' });
-  const latest = getLatestArticles();
-  await expect(page.locator('#latest .latest-card')).toHaveCount(latest.length);
-  expect(await page.locator('#latest .latest-card').evaluateAll(links => links.map(a => a.getAttribute('href')))).toEqual(latest.map(a => a.path));
-  expect(await page.locator('#latest time').evaluateAll(times => times.map(t => t.getAttribute('datetime')))).toEqual(latest.map(a => a.date));
+  const latest = [obd2RecordingArticle, obd2LiveDataArticle, nascarV8Article];
+  expect(new Set(latest.map(a => a.path)).size).toBe(3);
+  const articles = (await page.locator('main a').evaluateAll(links => links.map(a => a.getAttribute('href')))).filter(href => allArticles.some(a => a.path === href));
+  expect(articles).toEqual(latest.map(a => a.path));
+  await expect(page.locator('#latest .guide-link')).toHaveCount(latest.length);
+  expect(await page.locator('#latest .guide-link').evaluateAll(links => links.map(a => a.getAttribute('href')))).toEqual(latest.map(a => a.path));
+  await expect(page.locator('#latest h3')).toHaveText(latest.map(a => a.title));
   for (const id of ['top','explore','how-it-works','featured','latest','engine-legends','technology','obd2','obd2-comparison','obd2-codes','obd2-live-data','about','follow']) await expect(page.locator('#' + id)).toHaveCount(1);
   const contrast = await page.evaluate(() => {
     function luminance(color: string) {
@@ -145,13 +149,13 @@ test('homepage uses registry Latest and preserves old anchors and working editor
       });
       return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
     }
-    return [...document.querySelectorAll('.site-navigation a[aria-current], .scroll-note, .category-number, .latest-meta>span, #latest .text-link, .follow-section .eyebrow')].map(el => {
-      const background = el.closest('.follow-section') ?? document.body;
+    return [...document.querySelectorAll('.site-navigation a[aria-current], .garage-intro .garage-label, .garage-lead, .garage-local, .guide-link span, .garage-guides .garage-label, .garage-about .garage-label')].map(el => {
+      const background = el.closest('.garage-about') ?? document.body;
       const a = luminance(getComputedStyle(el).color), b = luminance(getComputedStyle(background).backgroundColor);
       return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
     });
   });
-  expect(contrast.length).toBeGreaterThan(0);
+  expect(contrast.length).toBeGreaterThanOrEqual(8);
   for (const ratio of contrast) expect(ratio).toBeGreaterThanOrEqual(4.5);
   for (const article of latest) {
     await page.locator(`#latest a[href="${article.path}"]`).click();
@@ -159,7 +163,8 @@ test('homepage uses registry Latest and preserves old anchors and working editor
     await expect(page.locator('h1')).toHaveText(article.title);
     await page.goBack();
   }
-  await page.locator('#engine-legends a').click();
+  await page.locator('#technology a[href="/engines"]').click();
+  await page.locator('a[href="/engines/toyota-2jz-gte-tuning-legend"]').first().click();
   await expect(page).toHaveURL(origin + '/engines/toyota-2jz-gte-tuning-legend');
   expect(observed).toEqual({ errors: [], resources: [] });
 });

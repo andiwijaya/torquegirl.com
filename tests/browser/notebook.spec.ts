@@ -102,6 +102,7 @@ test('unsaved form discard warning, cancel, unload warning, draft backup and log
   await page.getByRole('button', { name: 'Analyze log', exact: true }).click();
   await expect(page.getByLabel('Observation', { exact: true })).toHaveValue('Unsaved private draft');
   await page.getByRole('button', { name: 'Explore demo', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Review replacement', exact: true }).click();
   await expect(page.getByLabel('Observation', { exact: true })).toHaveValue('Unsaved private draft');
   await page.getByRole('button', { name: 'New / discard draft' }).click(); await confirm(page, 'Discard unsaved edits');
   await expect(page.getByLabel('Observation', { exact: true })).toHaveValue('');

@@ -90,6 +90,7 @@ test('guidance follows replacement imports, failed import, mapping review/reset 
   await demo(page);
   await page.getByLabel('Find a signal', { exact: true }).fill('Coolant');
   await page.getByLabel('Choose CSV log', { exact: true }).setInputFiles({ name: 'fresh.tsv', mimeType: 'text/tab-separated-values', buffer: Buffer.from('Time\tRPM\tSpeed (km/h)\n0\t800\t0\n1\t800\t0\n2\t800\t0\n4\t800\t0') });
+  await page.getByRole('dialog').getByRole('button', { name: 'Review replacement', exact: true }).click();
   await expect(page.locator('.obd-guide')).not.toContainText('Synthetic demo');
   await expect(page.locator('.obd-detection')).toContainText('Tab');
   await expect(page.getByRole('button', { name: 'Analyze log', exact: true })).toBeDisabled();
@@ -102,13 +103,18 @@ test('guidance follows replacement imports, failed import, mapping review/reset 
   await page.getByRole('button', { name: 'Review mapping', exact: true }).click();
   await expect(page.locator('.obd-guide-next')).toContainText('check the preview');
   await page.getByRole('button', { name: 'Reset mapping', exact: true }).click();
+  await page.getByRole('button', { name: 'Restore detected mapping' }).click();
   await expect(page.getByRole('button', { name: 'Analyze log', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Keep previous analysis', exact: true }).click();
   await expect(page.locator('.obd-guide-next')).toContainText('check quality');
   await page.getByLabel('Choose CSV log', { exact: true }).setInputFiles({ name: 'bad.csv', mimeType: 'text/csv', buffer: Buffer.from('') });
+  await page.getByRole('dialog').getByRole('button', { name: 'Review replacement', exact: true }).click();
   await expect(page.getByRole('alert')).toBeVisible();
-  await expect(page.locator('.obd-guide-next')).toContainText('Start with a file');
-  await demo(page);
+  await expect(page.locator('.obd-guide-next')).toContainText('check quality');
+  await expect(page.locator('.obd-import')).toContainText('fresh.tsv');
+  await page.getByRole('button', { name: 'Explore demo', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Review replacement', exact: true }).click();
+  await page.getByRole('button', { name: 'Analyze log', exact: true }).click();
   await expect(page.locator('.obd-chart')).toHaveCount(3);
 });
 

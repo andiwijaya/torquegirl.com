@@ -63,7 +63,7 @@ test('relationship scatter uses actual asynchronous pairs and tolerance; B runs 
   await loadB(page, driveCsv({ mode: 'cruise' })); await page.getByLabel('Relationship run').selectOption('B');
   await page.getByLabel('Relationship X').selectOption('column-2'); await page.getByLabel('Relationship Y').selectOption('column-7');
   await page.getByRole('button', { name: 'Explore relationship', exact: true }).click(); await expect(page.getByTestId('relationship-result')).toContainText('161 paired');
-  await page.getByRole('button', { name: 'Remove Run B' }).click(); await expect(page.getByLabel('Phase region B')).toHaveCount(0); await expect(page.getByLabel('Phase region A')).toBeVisible();
+  await page.getByRole('button', { name: 'Remove Run B' }).click(); await page.getByRole('button', { name: 'Remove run', exact: true }).click(); await expect(page.getByLabel('Phase region B')).toHaveCount(0); await expect(page.getByLabel('Phase region A')).toBeVisible();
 });
 
 for (const viewport of [{ width: 320, height: 740 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
@@ -85,7 +85,7 @@ for (const viewport of [{ width: 320, height: 740 }, { width: 390, height: 844 }
   });
 }
 
-test('two 200k logs compare off-thread; cancellation releases both and fresh import recovers', async ({ page }) => {
+test('two 200k logs compare off-thread; cancellation preserves the accepted pair and fresh import recovers', async ({ page }) => {
   test.setTimeout(120_000);
   await page.addInitScript(() => {
     const Original = window.Worker, stats = { created: 0, terminated: 0 }; Object.assign(window, { v3Workers: stats });
@@ -100,10 +100,16 @@ test('two 200k logs compare off-thread; cancellation releases both and fresh imp
   await page.getByText('PID relationship explorer', { exact: true }).click();
   await page.getByLabel('Relationship X').selectOption('column-2'); await page.getByLabel('Relationship Y').selectOption('column-7'); await page.getByRole('button', { name: 'Explore relationship', exact: true }).click();
   await expect(page.getByTestId('relationship-result')).toContainText('200,000 paired');
-  // Put a large re-import in flight, then terminate the single owner of both logs.
+  // Put a large re-import in flight, then cancel only the candidate.
   await page.getByLabel('Choose Run B CSV log').setInputFiles({ name: 'cancel-B.csv', mimeType: 'text/csv', buffer: Buffer.from(driveCsv({ mode: 'cruise', rows: 200_000 })) });
-  await page.getByRole('button', { name: 'Cancel analysis and clear both runs' }).click();
-  await expect(page.locator('.drive-analysis')).toHaveCount(0); await expect(page.locator('.obd-chart')).toHaveCount(0);
-  expect(await page.evaluate(() => (window as unknown as { v3Workers: unknown }).v3Workers)).toEqual({ created: 1, terminated: 1 });
-  await page.getByRole('button', { name: 'Explore demo', exact: true }).click(); await page.getByRole('button', { name: 'Analyze log', exact: true }).click(); await expect(page.locator('.obd-chart')).toHaveCount(3);
+  await page.getByRole('dialog').getByRole('button', { name: 'Review Run B', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel Run B import' }).click();
+  await expect(page.getByTestId('change-ltft-bank-1')).toContainText('-6.5');
+  await expect(page.locator('.obd-chart')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Explore demo', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Review replacement', exact: true }).click();
+  await page.getByRole('button', { name: 'Analyze log', exact: true }).click();
+  await expect(page.locator('.obd-import')).toContainText('1,200 records');
+  expect(await page.evaluate(() => (window as unknown as { v3Workers: unknown }).v3Workers)).toEqual({ created: 2, terminated: 1 });
+  await expect(page.locator('.obd-chart')).toHaveCount(3);
 });

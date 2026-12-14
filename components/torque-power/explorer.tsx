@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, type FormEvent, type PointerEvent } from 'react';
+import { useConfirmation } from '../use-confirmation';
+import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react';
 import { convertPower, convertTorque, parseNumericInput, powerFromTorque, torqueFromPower, TorquePowerError, type PowerUnit, type TorqueUnit, type TorquePowerPoint } from '../../lib/torque-power/math';
 import { calculateCurve, parseCurveText, SYNTHETIC_CURVE, type CalculatedCurve, type SampledPeak } from '../../lib/torque-power/curve';
 
@@ -39,7 +40,21 @@ function Plot({ points, selected, onSelect, kind, unit }: { points: TorquePowerP
   </figure>;
 }
 
+// Input edits are authoritative. Converted inputs retain their unrounded values until edited.
+function displayQuantity(value: string, converted: boolean) {
+  if (!converted) return value;
+  const n = Number(value);
+  return n !== 0 && Math.abs(n) < 0.001 ? n.toExponential(6) : String(Number(n.toPrecision(9)));
+}
+const short = (n: number) => n !== 0 && Math.abs(n) < 0.01
+  ? n.toExponential(3)
+  : n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+
 export default function Explorer() {
+  const { dialog, confirm } = useConfirmation();
+  const result = useRef<HTMLDivElement>(null);
+  const [convertedTorque, setConvertedTorque] = useState(false);
+  const [convertedPower, setConvertedPower] = useState(false);
   const [ready, setReady] = useState(false);
   useEffect(() => {
     let active = true;
@@ -57,6 +72,15 @@ export default function Explorer() {
   const [text, setText] = useState(''), [curveUnit, setCurveUnit] = useState<TorqueUnit>('Nm'), [curvePowerUnit, setCurvePowerUnit] = useState<PowerUnit>('kW');
   const [curve, setCurve] = useState<CalculatedCurve | null>(null), [curveError, setCurveError] = useState<TorquePowerError | null>(null);
   const [selected, setSelected] = useState(0), [synthetic, setSynthetic] = useState(false), [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (point) result.current?.scrollIntoView({ behavior: 'instant', block: 'nearest' });
+  }, [point]);
+  useEffect(() => {
+    if (!pointError) return;
+    const field = document.querySelector<HTMLElement>('.tp-fields [aria-invalid="true"]');
+    field?.focus({ preventScroll: true });
+    field?.scrollIntoView({ behavior: 'instant', block: 'center' });
+  }, [pointError]);
   function pointEdit() { setPoint(null); setPointError(null); }
   function submitPoint(event: FormEvent) {
     event.preventDefault();
@@ -69,24 +93,20 @@ export default function Explorer() {
       // A calculated output can exceed the domain too. Associate that error with
       // the editable quantity that can correct it, retaining the exact message.
       setPointError(issue.field === 'rpm' ? issue : new TorquePowerError(issue.code, mode, issue.message));
-      const id = issue.field === 'rpm' ? '#tp-rpm' : mode === 'torque' ? '#tp-torque' : '#tp-power';
-      event.currentTarget.querySelector<HTMLInputElement>(id)?.focus();
     }
   }
   function switchTorque(next: TorqueUnit) {
-    try { setTorque(String(convertTorque(parseNumericInput(torque, 'torque'), torqueUnit, next))); setTorqueUnit(next); setPointError(null); }
+    try { setTorque(String(convertTorque(parseNumericInput(torque, 'torque'), torqueUnit, next))); setTorqueUnit(next); setConvertedTorque(true); setPointError(null); }
     catch (error) {
       const issue = failure(error);
       setPointError(mode === 'torque' ? issue : new TorquePowerError(issue.code, 'torqueUnit', `${issue.message} Switch to Torque + RPM to correct the retained torque input before converting its unit.`));
-      document.getElementById(mode === 'torque' ? 'tp-torque' : 'tp-torque-unit')?.focus();
     }
   }
   function switchPower(next: PowerUnit) {
-    try { setPower(String(convertPower(parseNumericInput(power, 'power'), powerUnit, next))); setPowerUnit(next); setPointError(null); }
+    try { setPower(String(convertPower(parseNumericInput(power, 'power'), powerUnit, next))); setPowerUnit(next); setConvertedPower(true); setPointError(null); }
     catch (error) {
       const issue = failure(error);
       setPointError(mode === 'power' ? issue : new TorquePowerError(issue.code, 'powerUnit', `${issue.message} Switch to Power + RPM to correct the retained power input before converting its unit.`));
-      document.getElementById(mode === 'power' ? 'tp-power' : 'tp-power-unit')?.focus();
     }
   }
   function submitCurve(event: FormEvent) {
@@ -108,24 +128,37 @@ export default function Explorer() {
     setText('RPM,Torque\n' + SYNTHETIC_CURVE.points.map(p => `${p.rpm},${convertTorque(p.torque, 'Nm', curveUnit)}`).join('\n'));
     setCurve(calculateCurve(SYNTHETIC_CURVE.points)); setSelected(0); setSynthetic(true); setCurveError(null); setNotice('Loaded the synthetic educational sample.');
   }
+  function chooseSample(trigger: HTMLButtonElement) {
+    if (!text.trim() || synthetic) return sample();
+    confirm('Replace curve', 'Load eight synthetic points in place of your entries? This will reset the plot and selected sample. Your units and point calculator stay unchanged.', sample, trigger);
+  }
   const peakText = (peak: SampledPeak) => peak.tiedRpms.length === 1 ? `${number(peak.rpm)} RPM` : `${number(peak.rpm)} RPM (first of ${peak.tiedRpms.length} tied samples; all listed in the numeric samples)`;
   const current = curve?.points[selected];
   return <div className="tp-workspace">
-    <section className="tp-panel" aria-labelledby="tp-point-title"><p className="tp-step">01 / A single operating point</p><h2 id="tp-point-title">Point calculator</h2>
+    {dialog}
+    <section className="tp-panel tp-calculator" aria-labelledby="tp-point-title"><h2 id="tp-point-title">Point calculator</h2>
       <form onSubmit={submitPoint} noValidate autoComplete="off">
         <fieldset className="tp-form-ready" disabled={!ready}>
         <fieldset className="tp-modes"><legend>Calculation direction</legend><label><input type="radio" name="point-mode" checked={mode === 'torque'} onChange={() => { setMode('torque'); pointEdit(); }} />Torque + RPM → Power</label><label><input type="radio" name="point-mode" checked={mode === 'power'} onChange={() => { setMode('power'); pointEdit(); }} />Power + RPM → Torque</label></fieldset>
+        <p className="tp-direction">RPM stays the same. Each direction remembers its own input.</p>
         <div className="tp-fields">
           <label htmlFor="tp-rpm">RPM<input id="tp-rpm" type="text" inputMode="decimal" value={rpm} onChange={e => { setRpm(e.target.value); pointEdit(); }} aria-invalid={pointError?.field === 'rpm'} aria-describedby={`tp-point-help${pointError?.field === 'rpm' ? ' tp-point-error' : ''}`} /></label>
-          {mode === 'torque' ? <label htmlFor="tp-torque">Torque ({torqueUnit})<input id="tp-torque" type="text" inputMode="decimal" value={torque} onChange={e => { setTorque(e.target.value); pointEdit(); }} aria-invalid={pointError?.field === 'torque'} aria-describedby={`tp-point-help${pointError?.field === 'torque' ? ' tp-point-error' : ''}`} /></label> : <label htmlFor="tp-power">Power ({powerLabel(powerUnit)})<input id="tp-power" type="text" inputMode="decimal" value={power} onChange={e => { setPower(e.target.value); pointEdit(); }} aria-invalid={pointError?.field === 'power'} aria-describedby={`tp-point-help${pointError?.field === 'power' ? ' tp-point-error' : ''}`} /></label>}
+          {mode === 'torque' ? <label htmlFor="tp-torque">Torque ({torqueUnit})<input id="tp-torque" type="text" inputMode="decimal" value={displayQuantity(torque, convertedTorque)} onChange={e => { setConvertedTorque(false); setTorque(e.target.value); pointEdit(); }} aria-invalid={pointError?.field === 'torque'} aria-describedby={`tp-point-help${pointError?.field === 'torque' ? ' tp-point-error' : ''}`} /></label> : <label htmlFor="tp-power">Power ({powerLabel(powerUnit)})<input id="tp-power" type="text" inputMode="decimal" value={displayQuantity(power, convertedPower)} onChange={e => { setConvertedPower(false); setPower(e.target.value); pointEdit(); }} aria-invalid={pointError?.field === 'power'} aria-describedby={`tp-point-help${pointError?.field === 'power' ? ' tp-point-error' : ''}`} /></label>}
           <label htmlFor="tp-torque-unit">Point torque unit<select aria-label="Point torque unit" id="tp-torque-unit" value={torqueUnit} onChange={e => switchTorque(e.target.value as TorqueUnit)} aria-invalid={pointError?.field === 'torqueUnit'} aria-describedby="tp-point-help tp-point-error"><option>Nm</option><option>lb-ft</option></select></label>
           <label htmlFor="tp-power-unit">Point power unit<select aria-label="Point power unit" id="tp-power-unit" value={powerUnit} onChange={e => switchPower(e.target.value as PowerUnit)} aria-invalid={pointError?.field === 'powerUnit'} aria-describedby="tp-point-help tp-point-error"><option>kW</option><option value="hp">hp (mechanical)</option></select></label>
+          <p id="tp-point-error" className="tp-error" role="alert">{pointError?.message}</p>
         </div>
-        <p id="tp-point-help" className="tp-help">Use nonnegative dot decimals or e notation, without grouping or unit suffixes. RPM: 0–100,000; torque: up to 1,000,000 Nm; power: up to 20,000,000 kW. These are tool capacity limits. Unit changes convert the entered quantity; invalid values keep their current unit.</p>
-        <p id="tp-point-error" className="tp-error" role="alert">{pointError?.message}</p><button type="submit">Calculate point</button>
+        {(mode === 'power' ? convertedPower : convertedTorque) && <details className="tp-precision">
+          <summary>Full converted input</summary>
+          <output>{mode === 'power' ? power : torque}</output>
+        </details>}
+        <button className="tp-submit" type="submit">Calculate point</button>
         </fieldset>
       </form>
-      <div className="tp-point-result" role="status" aria-live="polite">{point ? <><strong>{mode === 'torque' ? `${number(powerValue(point, powerUnit))} ${powerLabel(powerUnit)}` : `${number(torqueValue(point, torqueUnit))} ${torqueUnit}`}</strong><p>{number(point.rpm)} RPM · {number(point.torqueNm)} Nm / {number(point.torqueLbFt)} lb-ft · {number(point.powerKw)} kW / {number(point.powerHp)} mechanical hp</p></> : <p>Enter a point and calculate to see the result.</p>}</div>
+      <div className="tp-point-result" ref={result} role="status" aria-live="polite">{point ? <><strong>{mode === 'torque' ? `${short(powerValue(point, powerUnit))} ${powerLabel(powerUnit)}` : `${short(torqueValue(point, torqueUnit))} ${torqueUnit}`}</strong><details><summary>Detailed values and units</summary><p>{number(point.rpm)} RPM · {number(point.torqueNm)} Nm / {number(point.torqueLbFt)} lb-ft · {number(point.powerKw)} kW / {number(point.powerHp)} mechanical hp</p></details></> : <p>Enter a point and calculate to see the result.</p>}</div>
+      <details className="tp-limits"><summary>Input limits and conversions</summary>
+        <p id="tp-point-help" className="tp-help">Use nonnegative dot decimals or e notation, without grouping or unit suffixes. RPM: 0–100,000; torque: up to 1,000,000 Nm; power: up to 20,000,000 kW. These are tool capacity limits. Changing units converts your input. Calculations use the full converted input until you edit it. Mechanical hp differs from metric PS.</p>
+      </details>
     </section>
     <section className="tp-panel" aria-labelledby="tp-curve-title"><p className="tp-step">02 / Follow the relationship</p><h2 id="tp-curve-title">Curve exploration</h2>
       <form onSubmit={submitCurve} noValidate autoComplete="off">
@@ -133,7 +166,7 @@ export default function Explorer() {
         <div className="tp-fields"><label htmlFor="tp-curve-unit">Curve torque unit<select aria-label="Curve torque unit" id="tp-curve-unit" value={curveUnit} onChange={e => switchCurveUnit(e.target.value as TorqueUnit)} aria-describedby="tp-curve-help tp-curve-error"><option>Nm</option><option>lb-ft</option></select></label><label htmlFor="tp-curve-power">Curve power unit<select aria-label="Curve power unit" id="tp-curve-power" value={curvePowerUnit} onChange={e => setCurvePowerUnit(e.target.value as PowerUnit)}><option>kW</option><option value="hp">hp (mechanical)</option></select></label></div>
         <label htmlFor="tp-curve-text">RPM and torque points ({curveUnit})<textarea id="tp-curve-text" rows={9} value={text} spellCheck={false} onChange={e => { setText(e.target.value); setCurve(null); setCurveError(null); setSynthetic(false); setNotice(''); }} aria-invalid={!!curveError} aria-describedby="tp-curve-help tp-curve-error" placeholder={'RPM,Torque\n1000,200\n4000,150'} /></label>
         <p id="tp-curve-help" className="tp-help">Paste or edit 2–200 points: RPM then torque. Use consistent comma, semicolon or tab separators, dot decimals and optionally an RPM,Torque header. RPM must increase strictly; duplicates and incomplete rows are rejected. No automatic sorting or overwriting. Maximum 32,000 characters / 1,000 lines.</p>
-        <p id="tp-curve-error" className="tp-error" role="alert">{curveError?.message}</p><div className="tp-actions"><button type="submit">Plot curve</button><button type="button" className="tp-secondary" onClick={sample}>Load synthetic sample</button></div>
+        <p id="tp-curve-error" className="tp-error" role="alert">{curveError?.message}</p><div className="tp-actions"><button type="submit">Plot curve</button><button type="button" className="tp-secondary" onClick={e => chooseSample(e.currentTarget)}>Load synthetic sample</button></div>
         </fieldset>
       </form><p role="status" className="tp-help">{notice}</p>
       {curve && current && <div className="tp-curve-results">

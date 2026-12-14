@@ -58,7 +58,7 @@ for (const width of [320, 1280]) {
     const button = page.getByRole('button', { name: 'Share TorqueGirl OBD2 Log Analyzer' });
     await expect(button).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await expect(page.getByText('Choose a CSV log')).toHaveCSS('background-color', 'rgb(220, 48, 59)');
+    await expect(page.getByText('Choose CSV or TSV log')).toHaveCSS('background-color', 'rgb(220, 48, 59)');
     await page.getByRole('button', { name: 'Explore demo', exact: true }).click();
     await page.getByRole('button', { name: 'Analyze log', exact: true }).click();
     await expect(button).toBeVisible();

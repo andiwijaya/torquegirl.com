@@ -1,16 +1,19 @@
 'use client';
 
+import { reveal } from '../reveal';
 import { useEffect, useRef, useState } from 'react';
 import { browserNotebookStore, NOTEBOOK_KEY, type NotebookPlan, type NotebookSnapshot } from '../../lib/notebook/storage';
 import { emptyNotebook, exportNotebookJson, NOTEBOOK_LIMITS, NotebookError, validateDraft, type NotebookDraft, type NotebookEvidence, type NotebookRecord, type NotebookSignal } from '../../lib/notebook/model';
 import { projectAnalysisEvidence, type AnalysisEvidenceInput } from '../../lib/notebook/evidence';
 
 const fields = [
+  ['question', 'Question / goal', 2000], ['observation', 'Observation', 4000],
+  ['alternativeExplanation', 'Alternative explanation', 2000], ['nextTest', 'Next test', 2000],
+  ['retestResult', 'Retest result', 4000],
   ['vehicleLabel', 'Vehicle label', 160], ['vehicleIdentifier', 'Optional identifier', 160],
-  ['question', 'Question / goal', 2000], ['testDate', 'Test date', 10], ['conditions', 'Conditions', 2000],
+  ['testDate', 'Test date', 10], ['conditions', 'Conditions', 2000],
   ['baseline', 'Baseline / Run A description', 2000], ['modification', 'Modification or change made', 2000],
-  ['observation', 'Observation', 4000], ['alternativeExplanation', 'Alternative explanation', 2000],
-  ['nextTest', 'Next test', 2000], ['retestResult', 'Retest result', 4000], ['notes', 'Free notes', 6000],
+  ['notes', 'Free notes', 6000],
 ] as const;
 type TextKey = typeof fields[number][0];
 type Form = Partial<Record<TextKey, string>>;
@@ -41,7 +44,12 @@ function download(json: string, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function ObservationNotebook({ analysis }: { analysis?: AnalysisEvidenceInput }) {
+export default function ObservationNotebook({ analysis, optionalPair }: {
+  analysis?: AnalysisEvidenceInput;
+  optionalPair?: { owner: object; signals: NotebookSignal[] };
+}) {
+  // Opt-in is bound to this particular pair of runs and regions, never its display name.
+  const [included, setIncluded] = useState<object>();
   const store = useRef<ReturnType<typeof browserNotebookStore> | null>(null);
   const [snapshot, setSnapshot] = useState<NotebookSnapshot | null>(null);
   const [initialized, setInitialized] = useState(false);
@@ -55,6 +63,16 @@ export default function ObservationNotebook({ analysis }: { analysis?: AnalysisE
   const [pending, setPending] = useState<Pending | null>(null), [importPlan, setImportPlan] = useState<NotebookPlan | null>(null);
   const [mode, setMode] = useState<'merge' | 'replace'>('merge');
   const [busy, setBusy] = useState(false);
+  const notebook = useRef<HTMLElement>(null);
+  const savedHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const focusNotebook = () => {
+      if (location.hash === '#observation-notebook') reveal(notebook.current);
+    };
+    focusNotebook();
+    window.addEventListener('hashchange', focusNotebook);
+    return () => window.removeEventListener('hashchange', focusNotebook);
+  }, []);
   const gate = useRef(false), dialog = useRef<HTMLDialogElement>(null), formHeading = useRef<HTMLHeadingElement>(null);
   const dialogTrigger = useRef<HTMLButtonElement | null>(null);
   const signature = JSON.stringify({ form, start, end, phase, signals, evidence });
@@ -85,12 +103,13 @@ export default function ObservationNotebook({ analysis }: { analysis?: AnalysisE
   useEffect(() => { if (pending && !dialog.current?.open) dialog.current?.showModal(); }, [pending]);
 
   const loadDraft = (record?: NotebookRecord) => {
+    setIncluded(undefined);
     const nextForm: Form = {}; for (const [key] of fields) if (record?.[key] !== undefined) nextForm[key] = record[key];
     const nextStart = record?.selectedRegion ? String(record.selectedRegion.start) : '', nextEnd = record?.selectedRegion ? String(record.selectedRegion.end) : '', nextPhase = record?.selectedRegion?.phase ?? '';
     const nextSignals = record?.selectedSignals ?? [];
     setForm(nextForm); setStart(nextStart); setEnd(nextEnd); setPhase(nextPhase); setSignals(nextSignals); setEvidence(record?.evidence); setEditId(record?.id ?? null);
     setBaseline(JSON.stringify({ form: nextForm, start: nextStart, end: nextEnd, phase: nextPhase, signals: nextSignals, evidence: record?.evidence }));
-    setError(''); formHeading.current?.focus();
+    setError(''); reveal(formHeading.current);
   };
   const switchDraft = (next: () => void) => { if (dirty) setPending({ kind: 'discard', next }); else next(); };
   const draft = (): NotebookDraft => {
@@ -139,41 +158,63 @@ export default function ObservationNotebook({ analysis }: { analysis?: AnalysisE
     if (restoreFocus) requestAnimationFrame(() => (trigger?.isConnected ? trigger : formHeading.current)?.focus());
   };
   const cancel = () => { if (gate.current) return; closeDialog(); };
+  const offered = scope === 'phase' ? optionalPair : undefined;
+  const previewSignals = scope === 'timeline'
+    ? analysis?.signals.filter(s => (s.run ?? 'A') === 'A') ?? []
+    : [...(analysis?.signals ?? []), ...(offered && included === offered.owner ? offered.signals : [])];
+  const previewRegion = scope === 'timeline' ? analysis?.timeRegionA : analysis?.regionA?.segment;
   const capture = () => {
     try {
       if (!analysis) return;
-      const input = scope === 'timeline' ? { signals: analysis.signals.filter(s => (s.run ?? 'A') === 'A'), timeRegionA: analysis.timeRegionA, runALabel: runA } : { ...analysis, runALabel: runA, ...(analysis.regionB ? { runBLabel: runB } : {}) };
+      const input = scope === 'timeline' ? { signals: previewSignals, timeRegionA: analysis.timeRegionA, runALabel: runA } : { ...analysis, signals: previewSignals, runALabel: runA, ...(analysis.regionB ? { runBLabel: runB } : {}) };
       const next = projectAnalysisEvidence(input); setEvidence(next); setStart(next.regionA ? String(next.regionA.start) : ''); setEnd(next.regionA ? String(next.regionA.end) : ''); setPhase(next.regionA?.phase ?? ''); setSignals(next.signals); setError(''); setStatus('Evidence captured into the unsaved draft. Review it, then Save note intentionally.');
     } catch (e) { fail(e); }
   };
   const confirmLabel = pending?.kind === 'discard' ? 'Discard unsaved edits' : pending?.plan.kind === 'delete' ? 'Delete saved note' : pending?.plan.kind === 'clear' ? 'Clear saved notebook' : 'Replace saved notebook';
   const canSave = !!snapshot && writable && !busy;
 
-  return <section id="observation-notebook" className="observation-notebook" aria-labelledby="notebook-heading" onClickCapture={event => {
+  return <section id="observation-notebook" ref={notebook} tabIndex={-1} className="observation-notebook" aria-labelledby="notebook-heading" onClickCapture={event => {
     const trigger = event.target instanceof Element ? event.target.closest('button') : null;
     if (!dialog.current?.open && trigger instanceof HTMLButtonElement) dialogTrigger.current = trigger;
   }}>
     <span className="obd-kicker">07 / OBSERVATION + RETEST NOTEBOOK</span><h2 id="notebook-heading">Keep the observation. Plan the retest.</h2>
+    <div className="notebook-actions notebook-shortcuts">
+      <button className="obd-primary" onClick={() => reveal(savedHeading.current)}>View saved notes ({snapshot?.document.records.length ?? 0})</button>
+      <button disabled={busy || !initialized} onClick={() => switchDraft(() => loadDraft())}>Start a new note</button>
+      {(dirty || editId) && <button onClick={() => reveal(formHeading.current)}>Return to draft</button>}
+    </div>
     <p>Find patterns first. Diagnose second. Record what the data supports, another possible explanation and a safe next test. Every field is optional; no vehicle details are required.</p>
     <p className="notebook-privacy">Browser-local notes only, on this origin in this browser. Nothing is sent over the network. Raw logs, source rows, traces and the analysis session are never saved or restored. Browser data clearing or private browsing may lose notes. JSON backups are user-controlled local files and may contain private identifiers or observations; store and share them carefully. Share Tool shares only the public tool URL.</p>
     <p data-testid="notebook-storage-state">{storageState}</p>
     {stale && <p className="obd-notice">Saved notes may be stale. Reload to review newer data; your draft will be kept as a new note.</p>}
-    <div className="notebook-actions"><button disabled={busy} onClick={reload}>Reload saved notes (keep draft)</button><button disabled={!snapshot || busy} onClick={() => { try { download(store.current!.export(snapshot!), 'torquegirl-notebook.json'); setStatus('Saved notebook backup downloaded. Unsaved edits are excluded; use Download draft backup for those.'); setError(''); } catch (e) { fail(e); } }}>Download notebook backup</button><button disabled={!canSave || !snapshot?.document.records.length} onClick={() => prepare('clear')}>Clear all saved notes</button></div>
     <p className="notebook-status" role="status">{status}</p>{error && <p className="obd-error" role="alert">{error}</p>}
     <div className="notebook-layout">
       <div className="notebook-editor">
         <h3 tabIndex={-1} ref={formHeading}>{editId ? 'Edit saved observation' : 'New observation'}</h3>
         <p>{dirty ? 'Unsaved edits — kept in memory until you save or download a draft backup.' : 'No unsaved changes.'}</p>
         <fieldset disabled={busy || !initialized}><legend>Capture current analysis (optional)</legend>
-          <p>Choose signals in Build your view above. Phase capture includes those Run A signals and matching Run B signals (up to 16 combined), current phase statistics and the current comparison if available. Timeline capture includes the visible Run A time bounds and signals, without phase statistics. Review run labels; filenames are not copied automatically.</p>
+          <p>Phase capture saves statistics for selected signals and the current comparison when available. Timeline capture saves visible Run A bounds and signals without phase statistics. Review labels before saving. Filenames stay out of the note.</p>
           <label>Run A evidence label<input maxLength={160} value={runA} onChange={e => setRunA(e.target.value)} /></label><label>Run B evidence label<input maxLength={160} value={runB} onChange={e => setRunB(e.target.value)} /></label>
-          <label>Evidence scope<select aria-label="Evidence scope" value={scope} onChange={e => setScope(e.target.value)}><option value="phase">Selected phases / comparison</option><option value="timeline">Visible Run A timeline</option></select></label>
+          <label>Evidence scope<select aria-label="Evidence scope" value={scope} onChange={e => { setScope(e.target.value); setIncluded(undefined); }}><option value="phase">Selected phases / comparison</option><option value="timeline">Visible Run A timeline</option></select></label>
+          {analysis && <div className="capture-preview">
+            <strong>{scope === 'timeline' ? 'Timeline only' : 'Selected phase evidence'}</strong>
+            {previewRegion && <p>Run A · {regionText(previewRegion)}</p>}
+            {scope === 'phase' && analysis.regionB && <p>Run B · {regionText(analysis.regionB.segment)}</p>}
+            {offered && <label><input type="checkbox" checked={included === offered.owner}
+              onChange={e => setIncluded(e.target.checked ? offered.owner : undefined)} />
+              Include {offered.signals[0].label} from the comparison (A and B)
+            </label>}
+            <p aria-live="polite">Signals to capture ({previewSignals.length}/{NOTEBOOK_LIMITS.signals}) · {previewSignals.map(s => s.run + ' ' + s.label).join(' · ') || 'None selected'}</p>
+          </div>}
           <button disabled={!analysis || scope === 'phase' && !analysis.regionA} onClick={capture}>Capture current evidence</button>
           {!analysis && <p>Analyze a log to capture evidence, or write a manual note below.</p>}
         </fieldset>
         <form onSubmit={e => { e.preventDefault(); void save(); }}>
           <fieldset disabled={busy || !initialized}><legend>Observation details - all optional</legend>
-          {fields.map(([key, label, max]) => <div className="notebook-field" key={key}><label htmlFor={`notebook-${key}`}>{label}</label>{key === 'testDate' || max === 160 ? <input id={`notebook-${key}`} type={key === 'testDate' ? 'date' : 'text'} maxLength={max} value={form[key] ?? ''} onChange={e => setForm(old => ({ ...old, [key]: e.target.value }))} /> : <textarea id={`notebook-${key}`} rows={key === 'observation' || key === 'notes' ? 4 : 2} maxLength={max} value={form[key] ?? ''} onChange={e => setForm(old => ({ ...old, [key]: e.target.value }))} />}</div>)}
+          {fields.slice(0, 5).map(([key, label, max]) => <div className="notebook-field" key={key}><label htmlFor={`notebook-${key}`}>{label}</label>{key === 'testDate' || max === 160 ? <input id={`notebook-${key}`} type={key === 'testDate' ? 'date' : 'text'} maxLength={max} value={form[key] ?? ''} onChange={e => setForm(old => ({ ...old, [key]: e.target.value }))} /> : <textarea id={`notebook-${key}`} rows={key === 'observation' || key === 'notes' ? 4 : 2} maxLength={max} value={form[key] ?? ''} onChange={e => setForm(old => ({ ...old, [key]: e.target.value }))} />}</div>)}
+          </fieldset>
+          <fieldset disabled={busy || !initialized}><legend>Vehicle and test context (optional)</legend>
+          {fields.slice(5).map(([key, label, max]) => <div className="notebook-field" key={key}><label htmlFor={`notebook-${key}`}>{label}</label>{key === 'testDate' || max === 160 ? <input id={`notebook-${key}`} type={key === 'testDate' ? 'date' : 'text'} maxLength={max} value={form[key] ?? ''} onChange={e => setForm(old => ({ ...old, [key]: e.target.value }))} /> : <textarea id={`notebook-${key}`} rows={key === 'observation' || key === 'notes' ? 4 : 2} maxLength={max} value={form[key] ?? ''} onChange={e => setForm(old => ({ ...old, [key]: e.target.value }))} />}</div>)}
           <fieldset><legend>Selected region (optional, elapsed seconds)</legend><label>Region start (s)<input type="number" min="0" max="1000000000" step="any" value={start} onChange={e => setStart(e.target.value)} /></label><label>Region end (s)<input type="number" min="0" max="1000000000" step="any" value={end} onChange={e => setEnd(e.target.value)} /></label><label>Selected phase<select aria-label="Selected phase" value={phase} onChange={e => setPhase(e.target.value)}><option value="">No phase</option>{['stopped', 'idle', 'acceleration', 'cruise', 'deceleration', 'unclassified'].map(p => <option key={p}>{p}</option>)}</select></label></fieldset>
           <fieldset><legend>Selected signals (optional, maximum 16)</legend>{signals.map((s, i) => <div className="notebook-signal" key={i}><label>Signal {i + 1} label<input maxLength={160} value={s.label} onChange={e => setSignals(old => old.map((v, index) => index === i ? { ...v, label: e.target.value } : v))} /></label><label>Signal {i + 1} unit<input maxLength={40} value={s.unit ?? ''} onChange={e => setSignals(old => old.map((v, index) => index === i ? { ...v, unit: e.target.value } : v))} /></label><p>Run {s.run ?? 'A'} · {s.identity ?? 'manual signal'}</p><button type="button" onClick={() => setSignals(old => old.filter((_, index) => index !== i))}>Remove signal {i + 1}</button></div>)}<button type="button" disabled={signals.length >= NOTEBOOK_LIMITS.signals} onClick={() => setSignals(old => [...old, { id: `manual-${crypto.randomUUID()}`, label: '' }])}>Add manual signal</button></fieldset>
           </fieldset>
@@ -181,12 +222,14 @@ export default function ObservationNotebook({ analysis }: { analysis?: AnalysisE
           <div className="notebook-actions"><button type="submit" className="obd-primary" disabled={!canSave}>{editId ? 'Save changes' : 'Save note'}</button><button type="button" disabled={busy} onClick={() => { try { const time = new Date().toISOString(); download(exportNotebookJson({ ...emptyNotebook(), records: [{ ...draft(), id: crypto.randomUUID(), createdAt: time, updatedAt: time }] }), 'torquegirl-notebook-draft.json'); setStatus('Draft backup downloaded. It has not been saved in browser storage.'); setError(''); } catch (e) { fail(e); } }}>Download draft backup</button><button type="button" disabled={busy} onClick={() => switchDraft(() => loadDraft())}>New / discard draft</button></div>
         </form>
       </div>
-      <div className="notebook-saved"><h3>Saved observations ({snapshot?.document.records.length ?? 0})</h3>
+      <div className="notebook-saved"><h3 ref={savedHeading} tabIndex={-1}>Saved observations ({snapshot?.document.records.length ?? 0})</h3>
         <p>At most 100 records and 512,000 UTF-8 bytes per notebook; each record at most 24,000 bytes. Backups contain notes and compact evidence only.</p>
         <div className="notebook-cards">{snapshot?.document.records.map(r => <article key={r.id} data-testid="notebook-record"><h4>{title(r)}</h4><p>Test date: {r.testDate || 'not recorded'} · Updated {r.updatedAt}</p>{r.observation && <p>{r.observation}</p>}{r.nextTest && <p>Next test: {r.nextTest}</p>}
           <details><summary>All saved details</summary>{fields.filter(([key]) => r[key] !== undefined).map(([key, name]) => <p key={key}><strong>{name}:</strong> {r[key]}</p>)}{r.selectedRegion && <p>{regionText(r.selectedRegion)}</p>}{!!r.selectedSignals?.length && <p>Signals: {r.selectedSignals.map(s => `${s.run ?? 'A'}: ${s.label} (${s.unit ?? 'unit unknown'})`).join('; ')}</p>}{r.evidence && <Evidence evidence={r.evidence} />}</details>
           <div className="notebook-actions"><button disabled={busy} onClick={() => switchDraft(() => loadDraft(r))}>Edit {title(r)}</button><button disabled={!canSave} onClick={() => prepare('delete', r.id)}>Delete {title(r)}</button></div></article>)}</div>
         {snapshot && !snapshot.document.records.length && <p>No saved observations yet. A manual note works without a log.</p>}
+        <h3>Backups and saved data</h3>
+        <div className="notebook-actions"><button disabled={busy} onClick={reload}>Reload saved notes (keep draft)</button><button disabled={!snapshot || busy} onClick={() => { try { download(store.current!.export(snapshot!), 'torquegirl-notebook.json'); setStatus('Saved notebook backup downloaded. Unsaved edits are excluded; use Download draft backup for those.'); setError(''); } catch (e) { fail(e); } }}>Download notebook backup</button><button disabled={!canSave || !snapshot?.document.records.length} onClick={() => prepare('clear')}>Clear all saved notes</button></div>
         <fieldset disabled={busy || !snapshot || !writable}><legend>Import a notebook backup</legend><p>Validation and preview happen before any write. Merge keeps local versions of conflicting IDs. Replacement removes saved notes only after confirmation. Your current form is kept.</p><label>Import mode<select aria-label="Import mode" value={mode} onChange={e => { setMode(e.target.value as 'merge' | 'replace'); setImportPlan(null); }}><option value="merge">Merge — keep existing notes</option><option value="replace">Replace — confirm removal</option></select></label><label>Choose notebook JSON<input type="file" accept=".json,application/json" onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (!file) return; setImportPlan(null); void act(async () => { if (file.size > NOTEBOOK_LIMITS.bytes) throw new NotebookError('limit', 'Notebook import exceeds 512,000 UTF-8 bytes; nothing was changed.'); const json = await file.text(); const plan = store.current!.planImport(snapshot!, json, mode); setImportPlan(plan); setStatus('Backup validated. Review the import preview before applying it.'); }); }} /></label></fieldset>
         {importPlan && <div className="notebook-import-preview" data-testid="notebook-import-preview"><h4>Import preview: {importPlan.kind}</h4><p>{importPlan.added} added · {importPlan.removed} removed · {importPlan.unchanged} identical · {importPlan.conflictIds.length} conflicting IDs skipped (local versions kept).</p>{!!importPlan.conflictIds.length && <p>Skipped IDs: {importPlan.conflictIds.join(', ')}</p>}<p>Resulting notebook: {importPlan.preview.records.length} records.</p><details><summary>Review resulting notes</summary>{importPlan.preview.records.map(r => <p key={r.id}>{title(r)} · {r.observation || 'no observation text'}</p>)}</details><div className="notebook-actions"><button disabled={!canSave} onClick={() => importPlan.requiresConfirmation ? setPending({ kind: 'plan', plan: importPlan }) : void applyPlan(importPlan)}>Apply {importPlan.kind} import</button><button disabled={busy} onClick={() => { setImportPlan(null); setStatus('Import cancelled. Saved notes and your draft were preserved.'); }}>Cancel import preview</button></div></div>}
       </div>

@@ -1,14 +1,20 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import DocumentLink from './document-link';
 import SiteBrand from './site-brand';
 import { siteDestinations, type SiteDestination } from '../lib/site-navigation';
 
 export default function SiteHeader({ active, analyzer = false }: { active?: SiteDestination; analyzer?: boolean }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => { if (active) setReady(true); });
+    return () => { active = false; };
+  }, []);
   const [open, setOpen] = useState(false);
-  const menuId = useId();
+  const menuId = 'site-navigation';
   const header = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
 
@@ -38,7 +44,7 @@ export default function SiteHeader({ active, analyzer = false }: { active?: Site
 
   return <header ref={header} className={`site-header shared-header${analyzer ? ' shared-header--analyzer' : ''}`}>
     <div className="site-brand-group"><SiteBrand />{analyzer && <span className="site-local-badge">LOCAL / PRIVATE</span>}</div>
-    <button ref={toggle} type="button" className="site-menu-toggle" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} aria-controls={menuId} onClick={() => setOpen(!open)}>
+    <button ref={toggle} disabled={!ready} type="button" className="site-menu-toggle" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} aria-controls={menuId} onClick={() => setOpen(!open)}>
       {open ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
     </button>
     <nav id={menuId} className={`site-navigation${open ? ' is-open' : ''}`} aria-label="Main navigation">

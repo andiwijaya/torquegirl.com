@@ -23,7 +23,7 @@ export const nascarV8Article: ArticleSummary = {
   category: "Engines",
   topics: ["Motorsport", "V8", "Powertrain"],
   date: "2026-09-21",
-  updatedDate: "2026-10-03",
+  updatedDate: "2026-12-14",
   readingTime: "9 min read",
   heroImage: "/images/articles/torquegirl-nascar-v8-hero.webp",
   heroWidth: 1672,
@@ -137,7 +137,7 @@ export const obd2LiveDataArticle: ArticleSummary = {
   category: "Technology",
   topics: ["OBD2", "Live Data", "Diagnostics"],
   date: "2026-09-23",
-  updatedDate: "2026-10-03",
+  updatedDate: "2026-12-14",
   readingTime: "12 min read",
   heroImage: "/images/articles/meter2.webp",
   heroWidth: 1400,
@@ -153,6 +153,7 @@ export const obd2RecordingArticle: ArticleSummary = {
   category: "Technology",
   topics: ["OBD2", "Data Logging", "Live Data"],
   date: "2026-10-03",
+  updatedDate: "2026-12-14",
   readingTime: "8 min read",
   heroImage: "/images/articles/meter1.webp",
   heroWidth: 1400,
@@ -190,12 +191,12 @@ export function getLatestArticles(source: readonly ArticleSummary[] = allArticle
 
 // Product discovery shares the editorial registry; tools are not published stories.
 export const obd2AnalyzerTool = {
-  title: 'OBD2 Log Analyzer', path: '/tools/obd2-log-analyzer', label: 'Analyze / Observe / Retest',
+  action: 'Analyze OBD2 logs', title: 'OBD2 Log Analyzer', path: '/tools/obd2-log-analyzer', label: 'Analyze / Observe / Retest',
   description: 'Inspect recorded signals, timing and quality. Compare runs and save observations, compact evidence and next tests in a browser-local notebook.',
   image: obd2LiveDataArticle.heroImage, imageAlt: obd2LiveDataArticle.heroAlt,
 };
 export const torquePowerExplorerTool = {
-  title: 'Torque-Power Explorer', path: '/tools/torque-power-explorer', label: 'Explore / Torque / Power / RPM',
+  action: 'Calculate torque & power', title: 'Torque-Power Explorer', path: '/tools/torque-power-explorer', label: 'Explore / Torque / Power / RPM',
   description: 'Calculate torque or power at an RPM. Plot supplied samples, inspect the numbers and see why sampled torque and power peaks can differ.',
   image: nascarV8Article.heroImage, imageAlt: nascarV8Article.heroAlt,
 };

@@ -80,3 +80,23 @@
   .obd-mapping-accept button { flex: 1; }
   .obd-template-notice { padding: 16px; }
 }
+
+.obd-mapping, .obd-mapping-filter, .obd-time-mapping, .drive-run h3 { scroll-margin-top: 24px; }
+.obd-mapping .obd-mapping-accept { position: static; box-shadow: none; }
+.obd-mapping .obd-mapping-accept p, .obd-mapping .obd-mapping-accept span { font-size: 13px; }
+.mapping-overview, .mapping-jump { padding: 16px 28px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.mapping-overview > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.mapping-overview p { overflow-wrap: anywhere; margin: 0; }
+.mapping-overview strong { color: white; }
+.obd-mapping-accept button, .mapping-overview button, .mapping-jump button { min-height: 44px; }
+.obd-review-mapping { flex-wrap: wrap; gap: 12px; }
+.obd-review-mapping strong { margin-right: auto; }
+@media(max-width: 900px) {
+  .obd-mapping .obd-mapping-cards { max-height: none; overflow: visible; }
+  .obd-mapping .obd-mapping-heading, .mapping-overview, .mapping-jump { padding: 16px; }
+  .obd-mapping .obd-detection > div { padding: 10px; }
+  .obd-mapping .obd-mapping-accept button { flex: 1 1 126px; }
+  .obd-mapping .obd-mapping-accept button.obd-primary { flex-basis: 100%; }
+  .obd-mapping .obd-mapping-accept button:disabled { opacity: .65; }
+  .obd-review-mapping strong { flex-basis: 100%; }
+}

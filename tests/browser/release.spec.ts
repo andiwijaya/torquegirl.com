@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Worker } from '@playwright/test';
 import { driveCsv } from '../../lib/obd/drive-demo';
 import { siteOrigin } from '../../lib/site-seo';
 const origin = new URL(process.env.OBD_TEST_URL ?? 'http://127.0.0.1:5184').origin;
@@ -59,10 +59,11 @@ test('release routes, canonical URLs, editorial links and preserved image assets
 });
 
 test('fresh release analyzer uses a real worker and sends no analysis requests', async ({ page }) => {
-  const network: { url: string; method: string; body: string | null }[] = [], errors: string[] = [], workers: string[] = [];
+  const network: { url: string; method: string; body: string | null }[] = [], errors: string[] = [], observedWorkers: Worker[] = [];
   page.on('request', r => network.push({ url: r.url(), method: r.method(), body: r.postData() }));
-  page.on('pageerror', e => errors.push(e.message)); page.on('worker', w => workers.push(w.url()));
+  page.on('pageerror', e => errors.push(e.message)); page.on('worker', w => observedWorkers.push(w));
   await page.goto('/tools/obd2-log-analyzer');
+  await expect(page.getByLabel('Choose CSV log', { exact: true })).toBeEnabled();
   await page.getByLabel('Choose CSV log', { exact: true }).setInputFiles({ name: 'SYNTHETIC_RELEASE_SENTINEL.csv', mimeType: 'text/csv', buffer: Buffer.from(driveCsv()) });
   await page.getByRole('button', { name: 'Analyze log', exact: true }).click();
   await expect(page.locator('.obd-chart path').first()).toHaveAttribute('d', /M/);
@@ -77,7 +78,14 @@ test('fresh release analyzer uses a real worker and sends no analysis requests',
   expect(stored).not.toContain('SYNTHETIC_RELEASE_SENTINEL'); expect(stored).not.toContain('sourceValues'); expect(stored).not.toContain('samples');
   await page.getByRole('button', { name: 'Analyze log', exact: true }).click();
   await page.waitForTimeout(1500);
-  expect(workers.length).toBeGreaterThan(0); expect(workers.every(url => new URL(url).origin === origin)).toBe(true);
+  // Firefox may report a relative worker URL. Verify the script URL inside every observed worker.
+  expect(observedWorkers.length).toBeGreaterThan(0);
+  const workers = await Promise.all(observedWorkers.map(async worker => {
+    const url = await worker.evaluate(() => self.location.href);
+    expect(new URL(url).origin).toBe(origin);
+    expect(new URL(worker.url(), origin).href).toBe(url);
+    return url;
+  }));
   expect(network.filter(r => new URL(r.url).origin !== origin)).toEqual([]);
   expect(network.filter(r => !['GET','HEAD'].includes(r.method))).toEqual([]);
   expect(network.some(r => r.url.includes('SYNTHETIC_RELEASE_SENTINEL') || r.body?.includes('SYNTHETIC_RELEASE_SENTINEL'))).toBe(false);

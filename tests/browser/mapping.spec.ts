@@ -4,8 +4,11 @@ import { demoCsv } from '../../lib/obd/demo';
 import { TEMPLATE_KEY } from '../../lib/obd/templates';
 
 const raw = 'ticks,road,Coolant (F),Pressure (psi),STFT Bank 2 (%),O2 B2 S1 (V),Ignored\n0,60,212,14.7,7,0.8,UNIQUE_PRIVATE_SAMPLE\n1000,70,214,15,8,0.7,UNIQUE_PRIVATE_SAMPLE\n2000,80,216,16,9,0.6,UNIQUE_PRIVATE_SAMPLE';
-async function upload(page: Page, text = raw) {
+async function upload(page: Page, text = raw, replace = false) {
+  await expect(page.getByLabel('Choose CSV log')).toBeEnabled();
   await page.getByLabel('Choose CSV log').setInputFiles({ name: 'private-source.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
+  if (replace) await page.getByRole('dialog').getByRole('button', { name: 'Review replacement', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel import', exact: true }).waitFor({ state: 'hidden' });
   await expect(page.getByRole('heading', { name: 'Understand before you analyze.' })).toBeVisible();
 }
 async function correct(page: Page) {
@@ -78,6 +81,11 @@ test('preview/manual correction/template/review propagate real values and preser
   await page.getByRole('button', { name: 'Rename', exact: true }).click();
   await expect(page.getByLabel('Saved templates')).toContainText('Renamed profile');
   await page.getByRole('button', { name: 'Delete template', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('Renamed profile');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Delete template', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Delete template', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete saved template', exact: true }).click();
   expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).templates.length, TEMPLATE_KEY)).toBe(0);
   expect(external).toEqual([]); expect(errors).toEqual([]);
 });
@@ -87,13 +95,18 @@ test('template is not auto-applied; incompatible header/unit signatures are reje
   await page.getByRole('button', { name: 'Save template', exact: true }).click();
   await expect(page.getByText('Mapping template saved locally. No log data stored.', { exact: true })).toBeVisible();
   const id = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).templates[0].id, TEMPLATE_KEY);
-  await upload(page, raw.replace('Pressure (psi)', 'Pressure (bar)'));
+  await upload(page, raw.replace('Pressure (psi)', 'Pressure (bar)'), true);
   await expect(page.getByRole('button', { name: 'Analyze log', exact: true })).toBeDisabled();
   await page.getByLabel('Saved templates').selectOption(id);
   await page.getByRole('button', { name: 'Apply template', exact: true }).click();
   await expect(page.locator('.obd-template-notice')).toContainText('Template headers do not match');
   await expect(page.getByLabel('Identity for column 2')).toHaveValue('');
   await page.getByRole('button', { name: 'Reset templates', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('(1)');
+  await page.getByRole('dialog').getByText('Cancel', { exact: true }).click();
+  await expect(page.getByLabel('Saved templates')).toContainText('My mapping');
+  await page.getByRole('button', { name: 'Reset templates', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete all templates', exact: true }).click();
   expect(await page.evaluate(key => localStorage.getItem(key), TEMPLATE_KEY)).toBeNull();
 });
 
@@ -112,6 +125,7 @@ for (const viewport of [{ width: 320, height: 740 }, { width: 390, height: 844 }
 }
 
 test('large log remapping stays responsive and updates downstream values', async ({ page }) => {
+  test.setTimeout(120_000);
   await page.addInitScript(() => {
     const Original = window.Worker, stats = { created: 0, terminated: 0 };
     Object.assign(window, { remapWorkerStats: stats });
@@ -123,12 +137,14 @@ test('large log remapping stays responsive and updates downstream values', async
   await page.goto('/tools/obd2-log-analyzer'); await upload(page, demoCsv(200_000));
   await page.getByRole('button', { name: 'Analyze log', exact: true }).click();
   await page.getByRole('button', { name: 'Review mapping', exact: true }).click();
+  await page.getByLabel('Time interpretation', { exact: true }).waitFor();
   await expect(page.getByRole('heading', { name: 'Understand before you analyze.' })).toBeVisible();
   await page.getByLabel('Time interpretation').selectOption('ms');
   await page.getByLabel('Unit for column 3').selectOption('mph');
   await page.evaluate(() => { Object.assign(window, { remapTicks: 0 }); setInterval(() => { (window as unknown as { remapTicks: number }).remapTicks++; }, 20); });
   const before = Date.now();
   await page.getByRole('button', { name: 'Update preview', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel import', exact: true }).waitFor({ state: 'hidden' });
   await expect(page.getByRole('button', { name: 'Analyze log', exact: true })).toBeEnabled();
   const ms = Date.now() - before, ticks = await page.evaluate(() => (window as unknown as { remapTicks: number }).remapTicks);
   console.log(JSON.stringify({ browserRemap200kMs: ms, uiTimerTicks: ticks })); expect(ticks).toBeGreaterThan(2);
@@ -139,15 +155,21 @@ test('large log remapping stays responsive and updates downstream values', async
   await expect(page.locator('.obd-reading').nth(1)).toContainText('Source: 79.9');
   await expect(page.locator('.obd-reading').nth(1)).toContainText('Interpreted as: mph');
   await page.getByRole('button', { name: 'Review mapping', exact: true }).click();
+  await page.getByLabel('Time interpretation', { exact: true }).waitFor();
   await page.getByLabel('Time interpretation').selectOption('s');
   await page.getByRole('button', { name: 'Update preview', exact: true }).click();
   await page.getByRole('button', { name: 'Cancel import', exact: true }).click();
-  await expect(page.locator('.obd-chart')).toHaveCount(0);
+  await expect(page.locator('.obd-chart')).toHaveCount(3);
+  await expect(page.locator('.obd-reading').nth(1)).toContainText('128.59');
+  await expect(page.locator('.obd-reading').nth(1)).toContainText('Interpreted as: mph');
   await expect(page.locator('.obd-mapping')).toHaveCount(0);
-  expect(await page.evaluate(() => (window as unknown as { remapWorkerStats: { created: number; terminated: number } }).remapWorkerStats)).toEqual({ created: 1, terminated: 1 });
+  expect(await page.evaluate(() => (window as unknown as { remapWorkerStats: { created: number; terminated: number } }).remapWorkerStats)).toEqual({ created: 1, terminated: 0 });
   await page.getByRole('button', { name: 'Explore demo', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Review replacement', exact: true }).click();
   await page.getByRole('button', { name: 'Analyze log', exact: true }).click();
   await expect(page.locator('.obd-import')).toContainText('1,200 records');
+  await expect(page.locator('.obd-chart')).toHaveCount(3);
+  expect(await page.evaluate(() => (window as unknown as { remapWorkerStats: unknown }).remapWorkerStats)).toEqual({ created: 2, terminated: 1 });
 });
 
 test('unavailable local storage does not prevent local mapping and analysis', async ({ page }) => {

@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Worker } from '@playwright/test';
-import { obd2Article, obd2ComparisonArticle, obd2DtcArticle, obd2LiveDataArticle, obd2RecordingArticle, getLatestArticles } from '../../lib/torquegirl-content';
+import { obd2Article, obd2ComparisonArticle, obd2DtcArticle, obd2LiveDataArticle, obd2RecordingArticle, nascarV8Article } from '../../lib/torquegirl-content';
 import { driveCsv } from '../../lib/obd/drive-demo';
 import { watch as watchResources } from './resource-watch';
 
@@ -130,7 +130,7 @@ test('learning content, internal links, metadata and publication freshness agree
   for (const text of ['Do not operate a phone', 'stationary idle', 'Cold or warming up', 'Warm idle', 'Steady cruise', 'Acceleration and deceleration', 'no universal duration', 'timezone', 'milliseconds', 'TSV if your software supports it', 'Do not delete inconvenient spikes', 'untouched export', 'without uploading', 'not an automatic diagnosis']) await expect(body).toContainText(text);
   await expect(body).not.toContainText('Notebook');
   await page.goto('/');
-  expect(await page.locator('#latest .latest-card').evaluateAll(a => a.map(el => el.getAttribute('href')))).toEqual(getLatestArticles().map(a => a.path));
+  expect(await page.locator('#latest .guide-link').evaluateAll(a => a.map(el => el.getAttribute('href')))).toEqual([obd2RecordingArticle, obd2LiveDataArticle, nascarV8Article].map(a => a.path));
   await page.locator(`#latest a[href="${obd2RecordingArticle.path}"]`).click();
   await expect(page.locator('h1')).toHaveText(obd2RecordingArticle.title);
   await page.goto('/technology');

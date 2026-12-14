@@ -80,18 +80,23 @@ test('large local file remains interactive; replace and cancel release workers',
   console.log(JSON.stringify({ browserLargeLogImportMs: elapsed, uiTimerTicks: ticks }));
   expect(ticks).toBeGreaterThan(2);
   await page.getByRole('button', { name: 'Explore demo', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Review replacement', exact: true }).click();
   await page.getByRole('button', { name: 'Analyze log', exact: true }).click();
   await expect(page.locator('.obd-import')).toContainText('1,200 records');
   await page.getByLabel('Choose CSV log').setInputFiles({ name: 'bad.csv', mimeType: 'text/csv', buffer: Buffer.from('not a log') });
+  await page.getByRole('dialog').getByRole('button', { name: 'Review replacement', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('header row');
   await page.getByRole('button', { name: 'Explore demo', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Review replacement', exact: true }).click();
   await page.getByRole('button', { name: 'Analyze log', exact: true }).click();
   await expect(page.locator('.obd-chart')).toHaveCount(3);
   await page.getByLabel('Choose CSV log').setInputFiles({ name: 'cancel.csv', mimeType: 'text/csv', buffer: Buffer.from(demoCsv(200_000)) });
+  await page.getByRole('dialog').getByRole('button', { name: 'Review replacement', exact: true }).click();
   await page.getByRole('button', { name: 'Cancel import', exact: true }).click();
-  await expect(page.locator('.obd-chart')).toHaveCount(0);
+  await expect(page.locator('.obd-chart')).toHaveCount(3);
+  await expect(page.locator('.obd-import')).toContainText('1,200 records');
   const stats = await page.evaluate(() => (window as unknown as { workerStats: { created: number; terminated: number } }).workerStats);
-  expect(stats.created).toBe(5); expect(stats.terminated).toBe(5);
+  expect(stats.created).toBe(5); expect(stats.terminated).toBe(4); // Accepted demo remains usable.
 });
 
 test('existing editorial routes, navigation and sitemap remain available', async ({ page, request }) => {

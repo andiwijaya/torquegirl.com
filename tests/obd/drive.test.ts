@@ -141,3 +141,23 @@ test('empty-duration and unsupported phases produce no fabricated context or cha
   const a = parseLog('Time (s),RPM\n0,800\n10,800');
   assert.equal(compare(a,a,phases(a)[0],phases(a)[0]).state,'INSUFFICIENT DATA');
 });
+
+test('staged Run B replacement cannot invalidate accepted text, regions or revisions', () => {
+  const session = new DriveSession();
+  for (const run of ['A', 'B'] as const) {
+    const original = session.load(run, driveCsv({ mode: 'cruise', trim: run === 'A' ? 10.8 : 4.3 }));
+    session.commit(run, original.revision);
+  }
+  const before = session.compare(0, 0), accepted = session.log('B');
+  assert.throws(() => session.load('B', 'invalid'));
+  assert.deepEqual(session.compare(0, 0), before);
+  const first = session.load('B', driveCsv({ mode: 'cruise', trim: 6 }));
+  session.session('B').discard();
+  assert.throws(() => session.commit('B', first.revision), /Preview changed/);
+  assert.equal(session.log('B'), accepted);
+  const second = session.load('B', driveCsv({ mode: 'cruise', trim: 5 }));
+  const review = session.session('B').review();
+  assert.throws(() => session.commit('B', second.revision), /Preview changed/);
+  session.commit('B', review.revision);
+  assert.deepEqual(session.compare(0, 0), before);
+});

@@ -28,3 +28,11 @@
 .drive-analysis h3 { font-size: 18px; font-weight: 700; margin: 20px 0 12px; }
 .drive-analysis h4 { font-weight: 700; margin: 14px 0; }
 @media (max-height: 500px) and (orientation: landscape) { .drive-plot svg { max-height: 220px; } }
+
+.obd-explorer, .obd-review-mapping, .drive-run, .obd-error { scroll-margin-top: 90px; }
+.timeline-bounds { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; margin-block: 14px; color: #c2cede; font-size: 14px; font-variant-numeric: tabular-nums; }
+.timeline-bounds span:first-child { color: #fff; font-weight: 700; }
+.drive-stat-grid article.current-comparison, .drive-selection { box-shadow: inset 3px 0 #ff747b; background: #261c24; padding: 16px; }
+.capture-preview { padding: 16px; background: #101e27; border-left: 3px solid #75c0ff; margin: 12px 0; }
+.capture-preview label { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.capture-preview label input[type="checkbox"] { flex: none; width: 22px; min-height: 22px; height: 22px; accent-color: #d83341; }

@@ -61,13 +61,19 @@ test('point invalid, empty, overflow, precision and output bounds preserve input
 test('point unit switches convert quantities and reject invalid conversion without relabelling', async ({ page }) => {
   await page.goto(route); await page.getByRole('button', { name: 'Calculate point' }).click();
   await page.getByLabel('Point torque unit', { exact: true }).selectOption('lb-ft');
-  expect(Number(await page.getByLabel(/^Torque \(/).inputValue())).toBeCloseTo(73.75621492772654, 10);
+
+  expect(Number(await page.locator('.tp-precision output').textContent())).toBeCloseTo(73.75621492772654, 10);
+  expect(Number(await page.locator('.tp-calculator .tp-fields input:not(#tp-rpm)').inputValue())).toBeCloseTo(73.75621492772654, 6);
   await page.getByLabel('Point power unit', { exact: true }).selectOption('hp'); await expect(point(page)).toContainText('42.129451 mechanical hp');
-  await page.getByLabel('Point torque unit', { exact: true }).selectOption('Nm'); expect(Number(await page.getByLabel(/^Torque \(/).inputValue())).toBeCloseTo(100, 10);
+  await page.getByLabel('Point torque unit', { exact: true }).selectOption('Nm');
+  expect(Number(await page.locator('.tp-precision output').textContent())).toBeCloseTo(100, 10);
+  expect(Number(await page.locator('.tp-calculator .tp-fields input:not(#tp-rpm)').inputValue())).toBeCloseTo(100, 6);
   await page.getByLabel(/^Torque \(/).fill('bad'); await page.getByLabel('Point torque unit', { exact: true }).selectOption('lb-ft');
   await expect(page.getByLabel('Point torque unit', { exact: true })).toHaveValue('Nm'); await expect(page.getByLabel(/^Torque \(/)).toHaveValue('bad');
   await page.getByLabel('Power + RPM → Torque', { exact: true }).check(); await page.getByLabel(/^Power \(/).fill('100');
-  await page.getByLabel('Point power unit', { exact: true }).selectOption('kW'); expect(Number(await page.getByLabel(/^Power \(/).inputValue())).toBeCloseTo(74.56998715822702, 10);
+  await page.getByLabel('Point power unit', { exact: true }).selectOption('kW');
+  expect(Number(await page.locator('.tp-precision output').textContent())).toBeCloseTo(74.56998715822702, 10);
+  expect(Number(await page.locator('.tp-calculator .tp-fields input:not(#tp-rpm)').inputValue())).toBeCloseTo(74.56998715822702, 6);
 });
 
 test('invalid retained quantity has an actionable visible unit error in the other direction', async ({ page }) => {

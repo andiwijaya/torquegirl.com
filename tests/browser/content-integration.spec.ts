@@ -47,7 +47,7 @@ for (const viewport of [viewports[0], viewports[5]]) test(`homepage and Tools di
     await expect(page.locator('.tool-index-card')).toHaveCount(2);
     await page.waitForLoadState('networkidle');
     const fromIndex = await page.evaluate(() => performance.timeOrigin);
-    await page.getByRole('link', { name: `Open ${tool.title}`, exact: true }).tap();
+    await page.getByRole('link', { name: tool.action, exact: true }).tap();
     await expect(page).toHaveURL(origin + tool.path); await privateDocument(page, fromIndex);
     await expect(page.getByRole('button', { name: tool.path === analyzer ? 'Explore demo' : 'Calculate point', exact: true })).toBeEnabled();
     await page.waitForLoadState('networkidle');
@@ -246,7 +246,7 @@ for (const viewport of viewports) test(`integration layouts and keyboard touch m
     const focus = path === '/' ? page.locator('#tools') : path === '/tools' ? page.locator('.tool-index-grid') : engines.some(a => a.path === path) ? page.locator(`.article-body a[href="${explorer}"]`) : path === explorer ? page.locator('.tp-reading') : path === analyzer ? page.locator('.obd-learn') : path === '/privacy' ? page.getByRole('heading', { name: 'Local observation and retest notes' }) : page.locator(`.article-body a[href="${analyzer}#observation-notebook"]`);
     await focus.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${stem}-integration.png` });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    const clipped = await page.locator('.shared-header,.site-navigation a,.tool-index-card,.tool-index-card h2,.tool-index-journey,.category-hero h1,.tools-context,.tools-spotlight,.tools-spotlight h2,.tools-spotlight h3,.article-intro h1,.article-body p,.article-body h2,.tp-reading,.tp-reading li,.obd-learn p,.legal-body p').evaluateAll(nodes => nodes.filter(n => {
+    const clipped = await page.locator('.shared-header,.site-navigation a,.tool-index-card,.tool-index-card h2,.tool-index-journey,.category-hero h1,.work-link,.garage-intro h1,.garage-guides h2,.garage-examples h2,.guide-link h3,.tool-intro h1,.article-intro h1,.article-body p,.article-body h2,.tp-reading,.tp-reading li,.obd-learn p,.legal-body p').evaluateAll(nodes => nodes.filter(n => {
       const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (r.left < -1 || r.right > innerWidth + 1 || n.scrollWidth > n.clientWidth + 1);
     }).map(n => `${n.tagName}.${n.className}: ${n.textContent?.slice(0, 60)}`));
     expect(clipped, path).toEqual([]);

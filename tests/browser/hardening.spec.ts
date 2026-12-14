@@ -83,6 +83,7 @@ for (const viewport of viewports) test(`complete interrupted/error/dialog states
     await page.getByRole('button', { name: 'Explore relationship', exact: true }).tap(); await expect(page.getByTestId('relationship-result')).toContainText('Pearson'); await bounds(page);
     await page.getByLabel('Observation', { exact: true }).fill('Draft survives replacement');
     await page.getByRole('button', { name: 'Explore demo', exact: true }).tap(); await expect(page.getByLabel('Observation', { exact: true })).toHaveValue('Draft survives replacement');
+    await page.getByRole('dialog').getByRole('button', { name: 'Review replacement', exact: true }).click();
     await page.getByRole('button', { name: 'Analyze log', exact: true }).tap(); await expect(page.getByTestId('region-A')).toBeVisible();
     await page.getByRole('button', { name: 'Capture current evidence' }).tap();
     await page.getByRole('button', { name: 'Save note', exact: true }).tap(); await expect(page.getByTestId('notebook-record')).toHaveCount(1);
@@ -236,15 +237,15 @@ test('privacy sentinels, real history, worker/object URL cleanup and synthetic c
   await page.waitForLoadState('networkidle');
   await page.goBack(); await expect(page.locator('.obd-chart')).toHaveCount(0); await expect(page.getByTestId('notebook-record')).toHaveCount(2);
   await expect(page.getByLabel('Observation', { exact: true })).toHaveValue('');
-  await page.goForward(); await expect(page.locator('h1')).toContainText('Understand');
+  await page.goForward(); await expect(page.locator('h1')).toHaveText('Work with your data.');
   await page.waitForLoadState('networkidle');
-  await page.getByRole('link', { name: 'Open Torque-Power Explorer', exact: true }).click();
+  await page.getByRole('link', { name: 'Calculate torque & power', exact: true }).click();
   await page.locator('#tp-torque').fill(marker); await page.getByRole('button', { name: 'Calculate point' }).click();
   await page.locator('#tp-curve-text').fill('1000,853.2719\n3000,100'); await page.getByRole('button', { name: 'Plot curve', exact: true }).click();
   await expect(page.locator('script[src*=googletagmanager],script[src*=cloudflareinsights]')).toHaveCount(0); expect(await page.evaluate(() => 'dataLayer' in window)).toBe(false);
   await page.getByRole('navigation', { name: 'Footer navigation' }).getByRole('link', { name: 'Tools', exact: true }).click();
   await page.goBack(); await expect(page.locator('#tp-curve-text')).toHaveValue(''); await expect(page.locator('.tp-plot')).toHaveCount(0);
-  await page.goForward(); await expect(page.locator('h1')).toContainText('Understand');
+  await page.goForward(); await expect(page.locator('h1')).toHaveText('Work with your data.');
   await page.waitForLoadState('networkidle');
   await page.goBack(); await expect(page.locator('#tp-curve-text')).toHaveValue('');
   await page.locator('#tp-curve-text').fill('1000,853.2719\n3000,100'); await page.getByRole('button', { name: 'Plot curve', exact: true }).click();

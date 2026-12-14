@@ -7,7 +7,7 @@ export class DriveSession {
   private sessions = { A: new ImportSession(), B: new ImportSession() };
   private segments: Record<Run, Segment[]> = { A: [], B: [] };
   session(run: Run = 'A') { if (run !== 'A' && run !== 'B') throw new Error('Invalid run.'); return this.sessions[run]; }
-  load(run: Run, text: string) { this.segments[run] = []; return this.session(run).load(text); }
+  load(run: Run, text: string) { return this.session(run).load(text); }
   remap(run: Run, config: MappingConfig) { return this.session(run).remap(config); }
   commit(run: Run, revision: number) { const info = this.session(run).commit(revision); this.segments[run] = drivingPhaseDetector.detect(this.log(run)); return info; }
   clearB() { this.sessions.B = new ImportSession(); this.segments.B = []; }

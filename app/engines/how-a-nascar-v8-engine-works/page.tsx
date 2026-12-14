@@ -33,6 +33,7 @@ export default function NascarV8Article() {
         <h2>Air in, exhaust out</h2>
         <p>An engine is an air pump with a controlled chemical reaction in the middle. Air enters through the intake, fuel is metered into the system, the mixture fills a cylinder, combustion pushes the piston down, and the exhaust must leave quickly enough to make room for the next cycle.</p>
         <p>As engine speed and power demand rise, every restriction matters. Intake shape, throttle response, cylinder-head flow, valve timing and exhaust tuning all influence how completely the cylinders fill and clear. More air can support more fuel and more useful work—but only if heat, knock, friction and mechanical stress remain under control.</p>
+        <p>Try the <Link className="inline-article-link" href={torquePowerExplorerTool.path}>Torque-Power Explorer</Link> to calculate a point or inspect how RPM connects torque and power. Its synthetic sample illustrates the relationship; it is not a measured NASCAR engine curve.</p>
         <Figure src="/images/articles/torquegirl-nascar-v8-engine.webp" alt="TorqueGirl examining a naturally aspirated V8 racing engine on an engine stand." caption="With the engine outside the car, its major systems become much easier to see." />
         <h2>Inside the engine</h2>
         <p>The intake system guides air toward the cylinders. The cylinder heads contain the ports, valves and combustion chambers. Pushrods and rocker arms transfer camshaft motion to the valves in an overhead-valve arrangement, while pistons move inside the cylinders and connect through rods to the crankshaft.</p>
@@ -45,7 +46,6 @@ export default function NascarV8Article() {
         <p>That is a recurring engineering lesson: the best solution is not universal. It is the solution that performs reliably inside the space, rules, materials, operating range and budget that actually exist.</p>
         <h2>Torque versus horsepower</h2>
         <p>Torque is rotational force—the twisting effort at the crankshaft. Power describes how quickly work can be performed. In practical terms, torque gives the engine its shove, while rotational speed determines how quickly that shove can be delivered.</p>
-        <p>Try the <Link className="inline-article-link" href={torquePowerExplorerTool.path}>Torque-Power Explorer</Link> to calculate a point or inspect how RPM connects torque and power. Its synthetic sample illustrates the relationship; it is not a measured NASCAR engine curve.</p>
         <h2>Making power without a turbo</h2>
         <p>A naturally aspirated racing engine has no turbocharger compressing the intake charge for it. It must earn its airflow through intake design, valve timing, cylinder-head flow, combustion efficiency and carefully tuned exhaust behavior. High volumetric efficiency means the cylinders fill effectively relative to their size.</p>
         <p>Compression, calibration, friction reduction and engine speed all matter too. None is magic by itself. Power comes from the interaction between airflow, fuel, combustion and mechanical efficiency.</p>

@@ -21,6 +21,7 @@ export default function Obd2LiveDataArticle() {
       <header className="article-intro"><Link className="back-link" href="/technology"><ArrowLeft size={15} /> Technology</Link><div className="article-kicker"><span>TECHNOLOGY</span><span>DIAGNOSTICS</span><span>{obd2LiveDataArticle.readingTime}</span></div><h1>{obd2LiveDataArticle.title}</h1><p className="article-dek">A scanner can turn a drive into thousands of sensor readings. Learn to turn that wall of numbers into a useful story about what the vehicle was doing—and where a closer look may help.</p><div className="article-byline"><span>TorqueGirl editorial</span><time dateTime={obd2LiveDataArticle.date}>September 23, 2026</time><span>Updated <time dateTime={obd2LiveDataArticle.updatedDate}>October 3, 2026</time></span></div><ArticleShare title={obd2LiveDataArticle.title} description={obd2LiveDataArticle.description} path={obd2LiveDataArticle.path} /></header>
       <div className="article-layout"><aside className="article-rail"><span>01</span><span>CONNECT / RECORD / CORRELATE</span></aside><div className="article-body">
         <p className="lead-paragraph">You connect an OBD2 scanner and the screen fills with numbers. Engine speed and coolant temperature are easy enough to picture. Then there is STFT, LTFT, oxygen-sensor data—and, in an exported log, thousands of samples. The point of analysis is to turn those readings into a timeline you can reason about.</p>
+        <div className="related-article"><span>I HAVE A LOG</span><Link href="/tools/obd2-log-analyzer"><strong>Analyze my log locally</strong><ArrowUpRight size={17} aria-hidden="true" /></Link></div>
         <p>A diagnostic trouble code (DTC) is one observation made by the vehicle’s diagnostic system. Live data adds another kind of evidence: it shows selected parameters as they change. Neither one automatically names a failed part. A useful habit is: <strong>Find patterns first. Diagnose second.</strong></p>
 
         <h2>What is an OBD2 live-data log?</h2>
@@ -52,7 +53,6 @@ export default function Obd2LiveDataArticle() {
         </tbody></table></div>
         <p className="comparison-note">Names, units, scaling, bank numbers, and sensor behavior vary. Confirm what a channel means for your exact vehicle and scanner before comparing it with a specification.</p>
 
-        <div className="related-article"><span>I HAVE A LOG</span><Link href="/tools/obd2-log-analyzer"><strong>Analyze my log locally</strong><ArrowUpRight size={17} aria-hidden="true" /></Link></div>
         <p>Your imported log stays in your browser without uploading. Review the mapping and data quality before comparing operating regions. Keep your own original file; leaving or reloading the analyzer clears its in-memory log.</p>
         <h2>Step 2: Turn the log into something you can see</h2>
         <Figure src={obd2LiveDataArticle.heroImage} alt="Torque Girl reviewing synchronized OBD2 live-data graphs for RPM, speed, throttle, coolant temperature, fuel trims, and oxygen-sensor data on a laptop." caption="Plotting multiple channels on the same timeline turns a wall of numbers into vehicle behavior you can actually investigate." />

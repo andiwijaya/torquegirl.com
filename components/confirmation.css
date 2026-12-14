@@ -1,0 +1,8 @@
+dialog.tg-confirm { margin: auto; width: min(420px, 92vw); padding: 24px; color: white; background: #19212a; border: 1px solid #63717f; border-radius: 12px; overflow-wrap: anywhere; }
+dialog.tg-confirm::backdrop { background: rgb(5 10 16 / 78%); }
+dialog.tg-confirm h3 { font-size: 21px; line-height: 1.25; margin: 0; }
+dialog.tg-confirm p { margin: 14px 0 22px; line-height: 1.55; color: #d2dce6; }
+.tg-confirm > div { display: flex; flex-wrap: wrap; gap: 12px; }
+dialog.tg-confirm button { flex: auto; min-height: 46px; padding: 10px 14px; background: #293745; color: white; border: 1px solid #808d9b; border-radius: 6px; cursor: pointer; }
+dialog.tg-confirm button:last-child { background: #b52132; border-color: #ed6871; }
+dialog.tg-confirm button:focus-visible { outline: 3px solid white; outline-offset: 3px; }
